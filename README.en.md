@@ -14,7 +14,7 @@
 <p align="center">
   <a href="README.md">简体中文</a> · English
   <br>
-  <a href="#default-roles">Default roles</a> · <a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#usage">Usage</a> · <a href="docs/guide.md">CLI guide (中文)</a>
+  <a href="#default-roles">Default roles</a> · <a href="#features">Features</a> · <a href="#install-with-an-agent">Install with an agent</a> · <a href="#usage">Usage</a> · <a href="docs/guide.md">CLI guide (中文)</a>
 </p>
 
 **antigravity-codex** is a collaboration skill for [Google Antigravity](https://antigravity.google/docs/skills/). It connects Antigravity to your local [OpenAI Codex CLI](https://developers.openai.com/codex/cli/) so the two agents can divide the work on a single development task.
@@ -39,7 +39,22 @@ You can change the split. Give one agent an entire module and ask the other to r
 - **Change verification.** The bridge compares Git state before and after a run. Antigravity checks the actual changes, scope and test results against the [implementation report](schemas/backend-task.schema.json).
 - **Independent review.** A fresh read-only Codex session can produce a [review report](schemas/review-output.schema.json) with severity, file locations and suggested fixes.
 
-## Quick start
+## Install with an agent
+
+Paste this into an agent with web access and permission to work on your machine. Replace “globally” with “in the current project only” for a project installation.
+
+```text
+Follow https://raw.githubusercontent.com/zrj0712/antigravity-codex/main/INSTALL.md
+to install antigravity-codex globally for Antigravity. Keep any existing installation and run local checks only.
+Report the install path, Codex login status, default permissions, current settings and how to change permissions for one run or future runs. Leave my settings unchanged.
+```
+
+[Agent installation guide](INSTALL.md) · [Manual installation](#manual-installation)
+
+> [!NOTE]
+> This skill requests `workspace-write` for coding by default and `read-only` for reviews and discussions. The default `approval_policy=never` suppresses approval prompts. Commands outside the sandbox may fail. You can [adjust permissions](#models-and-permissions) at any time.
+
+## Manual installation
 
 You need [Antigravity](https://antigravity.google/docs/skills/), [Node.js](https://nodejs.org/) 22+, Git and an authenticated [Codex CLI](https://developers.openai.com/codex/cli/). Skip `npm install`.
 
@@ -103,9 +118,14 @@ A new Codex session cannot read the Antigravity conversation directly. Antigravi
 | Migration or independent review | `migration` / `review` | `gpt-6.3-astra` | xhigh |
 | Design discussion | `discuss` | `gpt-6.3-astra` | medium |
 
-Availability varies by account. See [all presets and overrides](references/model-routing.md). Set `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` to choose the write-mode default. Explicit flags take priority. `--full-access` removes sandbox isolation. Use it only in explicitly authorized, isolated environments.
+Availability varies by account. See [all presets and overrides](references/model-routing.md).
 
-**Permissions** — Reviews and discussions request `read-only`. Implementation, resume and fork default to `workspace-write`. The `--strict-scope` check detects changes after execution and cannot prevent writes. See [security and privacy](SECURITY.md).
+**For one task**, tell Antigravity to keep Codex read-only or allow workspace edits. The corresponding flags are `--read-only` and `--sandbox workspace-write`. If you only need network access, add `--network-access` to workspace-write mode.
+
+**For future tasks**, set `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` in the environment that launches Antigravity. Restart and repeat the dry run above. Remove the variable to restore the built-in default. See [setup and reset instructions](INSTALL.md).
+
+- `read-only` allows inspection. `workspace-write` permits workspace edits and is the built-in default for `run`, `resume` and `fork`. Explicit flags take priority. Reviews and discussions always request read-only mode.
+- `danger-full-access` removes sandbox isolation. Its single-run shortcut is `--full-access`. Use it only with explicit authorization in an externally isolated environment. `--strict-scope` checks changes after execution. See [security and privacy](SECURITY.md).
 
 ## FAQ
 

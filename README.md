@@ -14,7 +14,7 @@
 <p align="center">
   简体中文 · <a href="README.en.md">English</a>
   <br>
-  <a href="#默认分工">默认分工</a> · <a href="#核心功能">核心功能</a> · <a href="#快速开始">快速开始</a> · <a href="#使用方式">使用方式</a> · <a href="docs/guide.md">使用手册</a>
+  <a href="#默认分工">默认分工</a> · <a href="#核心功能">核心功能</a> · <a href="#agent-一键安装">Agent 一键安装</a> · <a href="#使用方式">使用方式</a> · <a href="docs/guide.md">使用手册</a>
 </p>
 
 **antigravity-codex** 是一款让 [Google Antigravity](https://antigravity.google/docs/skills/) 和 [OpenAI Codex CLI](https://developers.openai.com/codex/cli/) 协同开发的 Skill。它安装在 Antigravity 中，支持自动拆分任务、并行开发、联调返工和独立代码审查。
@@ -39,7 +39,22 @@
 - **变更核对**　桥接脚本记录运行前后的 Git 差异。Antigravity 对照[交付报告](schemas/backend-task.schema.json)检查实际改动、修改范围和测试结果。
 - **独立审查**　可让 Codex 在新的只读会话中复核实现，返回包含严重程度、文件位置和修复建议的[审查报告](schemas/review-output.schema.json)。
 
-## 快速开始
+## Agent 一键安装
+
+把下面整段复制给能联网、能操作本机文件的 Agent。默认安装到 Antigravity 全局目录。只想在一个仓库使用时，把“全局安装”改成“仅安装到当前项目”。
+
+```text
+请按 https://raw.githubusercontent.com/zrj0712/antigravity-codex/main/INSTALL.md
+为 Antigravity 全局安装 antigravity-codex。已有安装请保留，只做本地检查。
+完成后告诉我安装位置、Codex 登录状态、默认权限和当前设置，以及如何临时或长期调整权限。不要替我修改权限。
+```
+
+[查看 Agent 安装指南](INSTALL.md) · [手动安装](#手动安装)
+
+> [!NOTE]
+> 通过本 Skill 写代码时，Codex 默认请求 `workspace-write`（工作区可写），审查和讨论固定请求 `read-only`（只读）。默认 `approval_policy=never` 表示不弹出审批请求，超出沙箱范围的操作可能直接失败。你可以随时[自行调整权限](#模型与权限)。
+
+## 手动安装
 
 需要 [Antigravity](https://antigravity.google/docs/skills/)、[Node.js](https://nodejs.org/) 22+、Git 和已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。无需运行 `npm install`。
 
@@ -77,7 +92,7 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 
 </details>
 
-`doctor` 应显示 CLI 版本和 `authenticated`。预览结果应包含 `"dryRun": true` 和默认的 `"sandbox": "workspace-write"`。这两条命令都不会调用模型。
+`doctor` 应显示 CLI 版本和 `authenticated`。预览应显示 `"dryRun": true`。查看 `sandbox` 字段确认当前请求的权限，未设置覆盖时为 `workspace-write`。这两条命令都不会调用模型。
 
 ## 使用方式
 
@@ -103,9 +118,14 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 | 迁移或独立审查 | `migration` / `review` | `gpt-6.3-astra` | xhigh |
 | 方案讨论 | `discuss` | `gpt-6.3-astra` | medium |
 
-账号支持的模型可能不同，详见[完整预设与覆盖方法](references/model-routing.md)。写入模式可通过 `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` 设置默认权限，显式参数优先。`--full-access` 会解除沙箱限制，请仅在明确授权的隔离环境中使用。
+账号支持的模型可能不同，详见[完整预设与覆盖方法](references/model-routing.md)。
 
-**权限边界**　审查和讨论请求 `read-only`，实现、续接和分叉默认请求 `workspace-write`。`--strict-scope` 在执行后检查越界改动，无法提前阻止写入。详见[安全与隐私](SECURITY.md)。
+**临时调整**　直接告诉 Antigravity「这次让 Codex 只读分析，不修改文件」或「这次允许 Codex 在工作区写入」。对应参数为 `--read-only` 和 `--sandbox workspace-write`。若只需要联网，可在工作区写入模式下单独加 `--network-access`。
+
+**长期调整**　在启动 Antigravity 的环境中设置 `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX`，重启后用上面的 `--dry-run` 核对。删除该变量即可恢复内置默认值。详见[设置与恢复步骤](INSTALL.md)。
+
+- `read-only` 只读。`workspace-write` 允许工作区写入，是 `run`、`resume`、`fork` 的内置默认值。单次显式参数优先，审查和讨论始终请求只读。
+- `danger-full-access` 解除沙箱限制，单次参数为 `--full-access`。仅在明确授权且有外部隔离的环境中使用。`--strict-scope` 只能事后检测越界改动。详见[安全说明](SECURITY.md)。
 
 ## 常见问题
 
