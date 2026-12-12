@@ -1,5 +1,7 @@
 # Brief & Prompt Templates for Codex
 
+Prompt conventions adapted and modified for Antigravity from OpenAI’s codex-plugin-cc (Apache-2.0). See [NOTICE](../NOTICE).
+
 Codex starts every fresh `run` in an isolated process with **zero memory of your Antigravity conversation**. Anything not in the brief or in the working tree does not exist to Codex.
 
 Prefer compact XML-tagged blocks over rambling prose. Include only the blocks the task needs.

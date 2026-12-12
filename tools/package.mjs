@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = join(root, "dist");
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const manifest = [
-  "LICENSE", "SKILL.md", "scripts/codex-bridge.mjs",
+  "LICENSE", "NOTICE", "LICENSES/Apache-2.0.txt", "SKILL.md", "scripts/codex-bridge.mjs",
   "references/brief-templates.md", "references/model-routing.md", "references/review-and-land.md",
   "schemas/backend-task.schema.json", "schemas/review-output.schema.json",
 ];

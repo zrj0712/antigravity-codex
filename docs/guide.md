@@ -19,6 +19,22 @@ node "$bridge" adversarial-review --cd "$repo" --uncommitted --focus "检查事�
 
 确认参数后，去掉 `--dry-run`，加上 `--json-summary` 获取结果。`--uncommitted` 包括已暂存和未暂存差异，未跟踪文件列出路径供模型按需读取。`--base main` 对比共同祖先到 HEAD 的提交，`--commit HEAD` 选择单个提交。三者互斥。大于 110 KiB 的内嵌差异会截断，需复核遗漏部分。
 
+## 权限选择
+
+`run`、`resume` 和 `fork` 优先使用显式参数，其次读取 `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX`，默认值为 `workspace-write`。变量还支持 `read-only` 和 `danger-full-access`。只读预设默认仍用只读。`review`、`adversarial-review` 和 `discuss` 始终请求只读。`doctor --probe` 默认只读，不继承写入权限变量。
+
+`--full-access` 等价于 `--sandbox danger-full-access`，会解除沙箱限制。请仅在明确授权且有外部隔离的环境中使用。不要把敏感配置写入项目。若只需为当前 PowerShell 会话限制写入，可这样预览并恢复原设置。
+
+```powershell
+$previous = $env:ANTIGRAVITY_CODEX_DEFAULT_SANDBOX
+try {
+  $env:ANTIGRAVITY_CODEX_DEFAULT_SANDBOX = "read-only"
+  node "$bridge" run --message "梳理订单模块" --dry-run
+} finally {
+  $env:ANTIGRAVITY_CODEX_DEFAULT_SANDBOX = $previous
+}
+```
+
 ## 限定编辑范围
 
 ```powershell

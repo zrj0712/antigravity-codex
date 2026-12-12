@@ -20,7 +20,7 @@ Honor the requested scope, model and permissions. With no further instructions, 
 On first use or after a CLI error, run `node "$bridge" doctor`. Check version, login and available flags. `doctor --probe` sends a live model request. Use it only when an end-to-end diagnostic is wanted.
 
 - Select [model and effort](references/model-routing.md) based on the task. Avoid retrying with higher cost or permissions just because a command failed.
-- Write modes request `workspace-write`. Keep the default unless the user specifically authorizes broader access. Prefer a specific `--add-dir` or `--network-access` when sufficient. Never automatically bypass approvals or re-enable recursive tools.
+- Write modes normally request `workspace-write`. Check `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` or use `--dry-run` to confirm the effective setting. Use `--full-access` only with explicit authorization. Respect tighter boundaries even if the environment permits more. Prefer a specific `--add-dir` or `--network-access` when sufficient. Never automatically bypass approvals or re-enable recursive tools.
 - A scope check detects changes after execution. It cannot prevent writes or attribute them to one process. Use separate worktrees for parallel edits.
 
 ## Implement and verify

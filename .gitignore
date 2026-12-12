@@ -16,3 +16,9 @@ events.jsonl
 stderr.txt
 final.txt
 result.json
+
+desktop.ini
+*.swp
+*.swo
+*.tmp
+.antigravity-codex/

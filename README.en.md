@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/zrj0712/antigravity-codex/actions/workflows/ci.yml"><img alt="Bridge checks" src="https://github.com/zrj0712/antigravity-codex/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb"></a>
   <a href="package.json"><img alt="Node.js 22+" src="https://img.shields.io/badge/Node.js-22%2B-43853d"></a>
   <a href="scripts/codex-bridge.mjs"><img alt="Zero npm dependencies" src="https://img.shields.io/badge/npm_dependencies-0-475569"></a>
@@ -22,13 +23,27 @@ Try this prompt in Antigravity.
 
 `antigravity-codex` starts a fresh read-only session for this review. Antigravity checks the findings against the code. When you want a fix, you can specify allowed paths, resume an implementation session or try another approach in a separate Git worktree.
 
+```mermaid
+flowchart LR
+  A["Antigravity · Define scope"] --> B["Codex · Implement or review"]
+  B --> C["Git diff and structured report"]
+  C --> D["Antigravity · Verify"]
+  D -->|Revise| B
+```
+
 ## Quick start
 
 You need [Antigravity](https://antigravity.google/docs/skills/), [Node.js](https://nodejs.org/) 22+, Git and an authenticated [Codex CLI](https://developers.openai.com/codex/cli/). Skip `npm install`.
 
 ### 1. Install the skill
 
-Select **Code → Download ZIP** on GitHub. Extract the archive and rename the folder containing `SKILL.md` to `antigravity-codex`. Back up any existing installation and place the folder in one of the locations below.
+For a global installation in PowerShell, Bash or Zsh, back up any existing copy first.
+
+```sh
+git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config/skills/antigravity-codex"
+```
+
+Alternatively, Select **Code → Download ZIP** on GitHub. Extract the archive and rename the folder containing `SKILL.md` to `antigravity-codex`. Back up any existing installation and place the folder in one of the locations below.
 
 | Scope | Expected entry point |
 | --- | --- |
@@ -75,6 +90,17 @@ Open a project with uncommitted changes in Antigravity. Start a new conversation
 
 **Permissions** — Reviews and discussions request `read-only`. Implementation, resume and fork default to `workspace-write`. The `--strict-scope` check detects changes after execution. Use separate worktrees for parallel edits. See [security and privacy](SECURITY.md).
 
+## Models and permissions
+
+| Task | Preset | Default model | Effort |
+| --- | --- | --- | --- |
+| Implementation | `backend` | `gpt-6.2-sol` | high |
+| Complex refactor | `complex` | `gpt-6.3-astra` | high |
+| Migration or independent review | `migration` / `review` | `gpt-6.3-astra` | xhigh |
+| Design discussion | `discuss` | `gpt-6.3-astra` | medium |
+
+Availability varies by account. See [all presets and overrides](references/model-routing.md). Set `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` to choose the write-mode default. Explicit flags take priority. `--full-access` removes sandbox isolation. Use it only in explicitly authorized, isolated environments.
+
 ## FAQ
 
 <details>
@@ -98,3 +124,5 @@ For bugs, open an issue with the [bug report template](.github/ISSUE_TEMPLATE/bu
 Run `npm run check` from the source root for offline tests. [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Brief templates](references/brief-templates.md)
 
 Maintained by [@zrj0712](https://github.com/zrj0712) under the [MIT license](LICENSE). An independent project unaffiliated with Google or OpenAI.
+
+See [NOTICE](NOTICE) for third-party credits. The OpenAI review schema and adapted prompt material retain [Apache-2.0](LICENSES/Apache-2.0.txt) terms.

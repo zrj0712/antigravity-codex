@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
  * antigravity-codex · scripts/codex-bridge.mjs
+ * MIT for original code. Review prompt adapted and modified from OpenAI's
+ * codex-plugin-cc (Apache-2.0). See NOTICE and LICENSES/Apache-2.0.txt.
  *
  * Zero-dependency Node.js bridge for Antigravity to orchestrate OpenAI Codex CLI
  * (CLI baseline: codex-cli 0.177.3).
@@ -102,6 +104,8 @@ Common Options (run / resume / fork / review / adversarial-review / discuss):
   --effort <level>          low | medium | high | xhigh | max | ultra | persistent
   --inherit-config-model    Skip preset model/effort (add --with-user-config for local defaults)
   --sandbox <mode>          workspace-write (run/resume/fork) | read-only | danger-full-access
+                            ANTIGRAVITY_CODEX_DEFAULT_SANDBOX sets the write-mode default
+  --full-access             Shortcut for --sandbox danger-full-access (also for doctor --probe)
   --read-only               Shortcut for --sandbox read-only
   --bypass-all              Pass --dangerously-bypass-approvals-and-sandbox to Codex
   --approval-policy <pol>   never (default) | on-request | auto-review
@@ -723,6 +727,18 @@ Ground claims in inspected files or verified docs. Separate observed facts from 
 `;
 }
 
+function selectSandbox(current, value) {
+  if (!SANDBOX_MODES.has(value)) fail("Invalid sandbox mode");
+  if (current && current !== value) fail("Conflicting sandbox flags");
+  return value;
+}
+
+function defaultWriteSandbox() {
+  const value = process.env.ANTIGRAVITY_CODEX_DEFAULT_SANDBOX?.trim() || "workspace-write";
+  if (!SANDBOX_MODES.has(value)) fail("Invalid ANTIGRAVITY_CODEX_DEFAULT_SANDBOX");
+  return value;
+}
+
 function parseCommonOptions(mode, argv) {
   const opts = {
     mode,
@@ -796,8 +812,9 @@ function parseCommonOptions(mode, argv) {
       case "--model": opts.model = next(); break;
       case "--effort": opts.effort = next(); break;
       case "--inherit-config-model": opts.inheritConfigModel = true; break;
-      case "--sandbox": opts.sandbox = next(); break;
-      case "--read-only": opts.sandbox = "read-only"; break;
+      case "--sandbox": opts.sandbox = selectSandbox(opts.sandbox, next()); break;
+      case "--full-access": opts.sandbox = selectSandbox(opts.sandbox, "danger-full-access"); break;
+      case "--read-only": opts.sandbox = selectSandbox(opts.sandbox, "read-only"); break;
       case "--bypass-all": opts.bypassAll = true; break;
       case "--approval-policy": opts.approvalPolicy = next(); break;
       case "--windows-sandbox": opts.windowsSandbox = next(); break;
@@ -849,7 +866,7 @@ function parseCommonOptions(mode, argv) {
     if (opts.sandbox && opts.sandbox !== "danger-full-access") fail("--bypass-all conflicts with the selected sandbox");
     opts.sandbox = "danger-full-access";
   }
-  opts.sandbox ??= readOnly ? "read-only" : preset?.sandbox || "workspace-write";
+  opts.sandbox ??= (readOnly || preset?.sandbox === "read-only") ? "read-only" : defaultWriteSandbox();
   if (readOnly && opts.sandbox !== "read-only") fail(`${mode} requires read-only sandbox`);
   if (mode === "review" && (opts.outputSchema || opts.structured || opts.images.length || opts.focus)) {
     fail("Use adversarial-review for structured output, images or --focus");
@@ -1519,21 +1536,21 @@ function printResult(result, resultPath, asJson) {
 
 function runDoctor(argv) {
   let probe = false;
-  let probeSandbox = "read-only";
+  let probeSandbox = null;
   let asJson = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--probe") probe = true;
-    else if (a === "--sandbox") {
-      probeSandbox = argv[++i];
-      if (!SANDBOX_MODES.has(probeSandbox)) fail(`invalid --sandbox "${probeSandbox}"`);
-    } else if (a === "--json" || a === "--json-summary") asJson = true;
+    else if (a === "--full-access") probeSandbox = selectSandbox(probeSandbox, "danger-full-access");
+    else if (a === "--sandbox") probeSandbox = selectSandbox(probeSandbox, argv[++i]);
+    else if (a === "--json" || a === "--json-summary") asJson = true;
     else if (a === "-h" || a === "--help") {
       process.stdout.write(HELP_TEXT);
       process.exit(0);
     } else fail(`unknown option for doctor: ${a}`);
   }
 
+  probeSandbox ??= "read-only";
   const launch = resolveCodexLaunch();
   const config = readCodexConfigSummary();
   const runtimes = detectHostRuntimes();

@@ -33,7 +33,7 @@ function fixture(t) {
   const cwd = join(dir, "中文 repo");
   const home = join(dir, "config");
   for (const path of [bin, cwd, home, join(cwd, "backend")]) mkdirSync(path);
-  const env = { ...process.env, CODEX_HOME: home, ANTIGRAVITY_CODEX_DEPTH: "0",
+  const env = { ...process.env, CODEX_HOME: home, ANTIGRAVITY_CODEX_DEPTH: "0", ANTIGRAVITY_CODEX_DEFAULT_SANDBOX: "",
     ANTIGRAVITY_CODEX_MODEL: "test-standard", ANTIGRAVITY_CODEX_ADVANCED_MODEL: "test-advanced" };
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === "PATH") env[key] = bin + delimiter + env[key];
@@ -186,4 +186,29 @@ test("explicit flags and CLI defaults take precedence over routing", t => {
   assert.ok(local.includes("mcp_servers.agy-mcp.enabled=false"));
   const auto = preview("--approval-policy", "auto-review");
   assert.ok(auto.includes("--approve-for-me") && !auto.includes("-s"));
+});
+
+test("sandbox defaults respect explicit choices and never upgrade review or discussion", t => {
+  const { call } = fixture(t);
+  const run = (args, value = "danger-full-access") => call([...args, "--dry-run", "--no-runtime-hints"],
+    { ANTIGRAVITY_CODEX_DEFAULT_SANDBOX: value });
+  const check = (args, expected, value) => {
+    const result = run(args, value);
+    assert.equal(result.status, 0, result.stderr);
+    const { argv, sandbox } = JSON.parse(result.stdout);
+    assert.equal(sandbox, expected);
+    assert.deepEqual(argv.slice(0, 3), ["exec", "-s", expected]);
+  };
+  const task = ["run", "--message", "test", "--preset", "backend"];
+  check(task, "danger-full-access");
+  check([...task, "--read-only"], "read-only");
+  check([...task, "--full-access"], "danger-full-access", "workspace-write");
+  check(["fork", "--session", "abc", "--message", "test"], "read-only", "read-only");
+  check(["resume", "--session", "abc", "--message", "test"], "danger-full-access");
+  check(["review"], "read-only");
+  check(["adversarial-review", "--preset", "complex"], "read-only");
+  check(["discuss", "--preset", "backend", "--message", "test"], "read-only");
+  assert.equal(run(task, "typo").status, 2);
+  assert.equal(run(["review", "--full-access"]).status, 2);
+  assert.equal(run([...task, "--read-only", "--full-access"]).status, 2);
 });
