@@ -15,6 +15,13 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("codex-cli stub"); process.exit(0); }
 if (args[0] !== "exec") process.exit(2);
+if (args[1] === "--help") {
+  if (process.env.HELP_MODE === "error") process.exit(1);
+  console.log(process.env.HELP_MODE === "legacy" ? "  --sandbox" : "  --approve-for-me, --not-so-yolo");
+  process.exit(0);
+}
+if (process.env.CALL_LOG) fs.appendFileSync(process.env.CALL_LOG, "x");
+if (process.env.DENIED) { console.error("blocked by policy"); process.exit(1); }
 const prompt = fs.readFileSync(0, "utf8");
 const depth = process.env.ANTIGRAVITY_CODEX_DEPTH;
 const answer = process.env.REPLY || JSON.stringify({args, prompt, depth});
@@ -34,6 +41,7 @@ function fixture(t) {
   const home = join(dir, "config");
   for (const path of [bin, cwd, home, join(cwd, "backend")]) mkdirSync(path);
   const env = { ...process.env, CODEX_HOME: home, ANTIGRAVITY_CODEX_DEPTH: "0", ANTIGRAVITY_CODEX_DEFAULT_SANDBOX: "",
+    ANTIGRAVITY_CODEX_DEFAULT_APPROVAL: "", HELP_MODE: "", CALL_LOG: "", DENIED: "",
     ANTIGRAVITY_CODEX_MODEL: "test-standard", ANTIGRAVITY_CODEX_ADVANCED_MODEL: "test-advanced" };
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === "PATH") env[key] = bin + delimiter + env[key];
@@ -90,7 +98,10 @@ test("UTF-8 stdin, glob, pre-existing work, JSONL without final newline", t => {
   const received = JSON.parse(result.finalMessage);
   assert.equal(received.prompt, prompt);
   assert.equal(received.depth, "1");
-  assert.deepEqual(received.args.slice(0, 3), ["exec", "-s", "workspace-write"]);
+  assert.deepEqual(received.args.slice(0, 2), ["exec", "--approve-for-me"]);
+  assert.ok(!received.args.includes("-s") && !received.args.some(arg => arg.startsWith("approval_policy=")));
+  assert.equal(result.approvalPolicy, "auto-review");
+  assert.equal(result.approvalFallback, null);
   assert.ok(received.args.includes("--ignore-user-config"));
   assert.ok(received.args.includes("test-standard"));
 });
@@ -110,8 +121,15 @@ test("sandbox is set on exec before each subcommand", t => {
     const args = mode === "review" ? ["--uncommitted"] : ["--session", "test", "--message", "go"];
     const res = dispatch([mode, "--preset", "backend", ...args]);
     const sent = JSON.parse(res.finalMessage).args;
-    const sandbox = ["review", "discuss"].includes(mode) ? "read-only" : "workspace-write";
-    assert.deepEqual(sent.slice(0, 4), ["exec", "-s", sandbox, mode === "discuss" ? "resume" : mode]);
+    if (["review", "discuss"].includes(mode)) {
+      assert.deepEqual(sent.slice(0, 4), ["exec", "-s", "read-only", mode === "discuss" ? "resume" : mode]);
+      assert.ok(sent.includes("approval_policy=never"));
+      assert.equal(res.approvalPolicy, "never");
+    } else {
+      assert.deepEqual(sent.slice(0, 3), ["exec", "--approve-for-me", mode]);
+      assert.ok(!sent.includes("-s"));
+      assert.equal(res.approvalPolicy, "auto-review");
+    }
   }
 });
 
@@ -167,6 +185,8 @@ test("dry run shows review argv without leaking the brief or creating output", t
   assert.equal(res.status, 0, res.stderr);
   const preview = JSON.parse(res.stdout);
   assert.equal(preview.sandbox, "read-only");
+  assert.equal(preview.approvalPolicy, "never");
+  assert.ok(preview.argv.includes("approval_policy=never"));
   assert.ok(preview.argv.includes("test-advanced"));
   assert.ok(preview.argv.includes("--output-schema"));
   assert.ok(preview.promptBytes > 0);
@@ -211,4 +231,72 @@ test("sandbox defaults respect explicit choices and never upgrade review or disc
   assert.equal(run(task, "typo").status, 2);
   assert.equal(run(["review", "--full-access"]).status, 2);
   assert.equal(run([...task, "--read-only", "--full-access"]).status, 2);
+});
+
+test("workspace approvals follow flag, environment, default precedence and respect sandbox", t => {
+  const { call } = fixture(t);
+  const preview = (policy, ...flags) => {
+    const res = call(["run", "--message", "test", "--dry-run", "--no-runtime-hints", ...flags],
+      { ANTIGRAVITY_CODEX_DEFAULT_APPROVAL: policy });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+  for (const policy of ["never", "on-request"]) {
+    const p = preview(policy);
+    assert.equal(p.approvalPolicy, policy);
+    assert.ok(p.argv.includes("approval_policy=" + policy));
+    assert.deepEqual(p.argv.slice(0, 3), ["exec", "-s", "workspace-write"]);
+    assert.ok(preview(policy, "--approval-policy", "auto-review").argv.includes("--approve-for-me"));
+  }
+  assert.equal(preview("auto-review", "--approval-policy", "never").approvalPolicy, "never");
+  for (const flag of ["--full-access", "--read-only", "--bypass-all"]) {
+    const p = preview("auto-review", flag);
+    assert.equal(p.approvalPolicy, "never");
+    assert.ok(!p.argv.includes("--approve-for-me"));
+  }
+  assert.equal(call(["run", "--message", "x", "--dry-run"], { ANTIGRAVITY_CODEX_DEFAULT_APPROVAL: "bad" }).status, 2);
+  assert.equal(call(["review", "--approval-policy", "on-request"]).status, 2);
+  assert.equal(call(["run", "--full-access", "--approval-policy", "auto-review"]).status, 2);
+});
+
+test("missing CLI support or failed help probe falls back before dispatch with a warning", t => {
+  const { call, dir } = fixture(t);
+  for (const mode of ["legacy", "error"]) {
+    const log = join(dir, mode + ".calls");
+    const res = call(["run", "--message", "test", "--no-runtime-hints", "--json-summary",
+      "--out-dir", join(dir, mode)], { HELP_MODE: mode, CALL_LOG: log });
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /WARNING .*approval_policy=never/);
+    assert.equal(readFileSync(log, "utf8"), "x");
+    const result = JSON.parse(readFileSync(JSON.parse(res.stdout).resultPath, "utf8"));
+    assert.equal(result.requestedApprovalPolicy, "auto-review");
+    assert.equal(result.approvalPolicy, "never");
+    assert.match(result.approvalFallback, /workspace-write/);
+    const { args } = JSON.parse(result.finalMessage);
+    assert.deepEqual(args.slice(0, 3), ["exec", "-s", "workspace-write"]);
+    assert.ok(args.includes("approval_policy=never") && !args.includes("--approve-for-me"));
+  }
+});
+
+test("a denied action never triggers fallback or a second run", t => {
+  const { dispatch, dir } = fixture(t);
+  const log = join(dir, "attempts");
+  const result = dispatch(["run", "--message", "test"], { DENIED: "1", CALL_LOG: log }, 1);
+  assert.equal(readFileSync(log, "utf8"), "x");
+  assert.equal(result.status, "failed");
+  assert.equal(result.approvalPolicy, "auto-review");
+  assert.equal(result.approvalFallback, null);
+});
+
+test("doctor reports support without a live task", t => {
+  const { call, dir } = fixture(t);
+  const log = join(dir, "doctor-attempts");
+  for (const mode of ["current", "legacy"]) {
+    const result = call(["doctor", "--json"], { HELP_MODE: mode, CALL_LOG: log });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.capabilities.autoReview, mode === "current");
+    assert.equal(report.probe, null);
+    assert.equal(existsSync(log), false);
+  }
 });

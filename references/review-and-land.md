@@ -8,7 +8,7 @@ Codex implements in its sandbox; **Antigravity owns verification, integration, a
 
 Before inspecting code, verify every health signal in `result.json`:
 - `status === "completed"` and `exitCode === 0` and `terminalEvent === "turn.completed"`
-- `policyOrApprovalErrors` is empty (if non-empty, Codex could not run commands — check `windows.sandbox=elevated` and `approval_policy=never`)
+- `policyOrApprovalErrors` is empty. Inspect `requestedApprovalPolicy`, `approvalPolicy` and `approvalFallback` before diagnosing failed commands. Check which verification steps actually ran.
 - `scopeOk` is true and `scopeViolations` is empty (if non-empty, inspect every out-of-scope file before accepting or reverting it)
 - For `--structured` implementation runs, `schemaValid === true` and `parsedOutput.status === "completed"`
 

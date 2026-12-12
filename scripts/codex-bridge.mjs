@@ -108,7 +108,9 @@ Common Options (run / resume / fork / review / adversarial-review / discuss):
   --full-access             Shortcut for --sandbox danger-full-access (also for doctor --probe)
   --read-only               Shortcut for --sandbox read-only
   --bypass-all              Pass --dangerously-bypass-approvals-and-sandbox to Codex
-  --approval-policy <pol>   never (default) | on-request | auto-review
+  --approval-policy <pol>   auto-review (workspace-write default) | never | on-request
+                            ANTIGRAVITY_CODEX_DEFAULT_APPROVAL overrides the workspace-write default
+                            Read-only jobs use never. Older CLIs fall back to never with a warning.
   --windows-sandbox <val>   elevated | unelevated | none (default: mirror config.toml on Windows)
   --network-access          Enable network inside workspace-write sandbox
   --add-dir <dir>           Additional writable directory (repeatable, run only)
@@ -739,6 +741,24 @@ function defaultWriteSandbox() {
   return value;
 }
 
+function resolveApprovalPolicy(sandbox, explicit) {
+  if (sandbox !== "workspace-write") {
+    if (explicit && explicit !== "never") fail("Only workspace-write supports approval requests");
+    return "never";
+  }
+  const configured = process.env.ANTIGRAVITY_CODEX_DEFAULT_APPROVAL?.trim();
+  const policy = explicit || configured || "auto-review";
+  if (!APPROVAL_POLICIES.has(policy)) {
+    const source = explicit ? "--approval-policy" : "ANTIGRAVITY_CODEX_DEFAULT_APPROVAL";
+    fail(`Invalid ${source} (expected: auto-review, never, on-request)`);
+  }
+  return policy;
+}
+
+function supportsAutoReview(help) {
+  return help.status === 0 && /(?:^|\s)--approve-for-me(?=[\s,]|$)/m.test(help.stdout || "");
+}
+
 function parseCommonOptions(mode, argv) {
   const opts = {
     mode,
@@ -752,7 +772,7 @@ function parseCommonOptions(mode, argv) {
     inheritConfigModel: false,
     sandbox: null,
     bypassAll: false,
-    approvalPolicy: "never",
+    approvalPolicy: null,
     windowsSandbox: "auto",
     networkAccess: false,
     addDirs: [],
@@ -881,7 +901,7 @@ function parseCommonOptions(mode, argv) {
   }
   if (opts.strictScope && !opts.allowPaths.length) fail("--strict-scope requires --allow-paths");
   if (opts.addDirs.length && (mode !== "run" || opts.sandbox !== "workspace-write")) fail("--add-dir requires run with workspace-write");
-  if (opts.approvalPolicy === "auto-review" && opts.sandbox !== "workspace-write") fail("auto-review requires workspace-write");
+  opts.approvalPolicy = resolveApprovalPolicy(opts.sandbox, opts.approvalPolicy);
   const promptCount = [opts.brief, opts.message !== null, opts.readStdin].filter(Boolean).length;
   if (!promptCount && mode === "review") {
     // Native review defaults to the working tree when no custom prompt is provided.
@@ -906,9 +926,6 @@ function parseCommonOptions(mode, argv) {
   if (!existsSync(opts.cd) || !statSync(opts.cd).isDirectory()) fail(`working directory not found: ${opts.cd}`);
   if (opts.sandbox && !SANDBOX_MODES.has(opts.sandbox)) {
     fail(`invalid --sandbox "${opts.sandbox}"`);
-  }
-  if (!APPROVAL_POLICIES.has(opts.approvalPolicy)) {
-    fail(`invalid --approval-policy "${opts.approvalPolicy}" (expected: never, on-request, auto-review)`);
   }
   if (opts.networkAccess && opts.sandbox !== "workspace-write") {
     fail("--network-access requires workspace-write");
@@ -1102,6 +1119,7 @@ function executeCodexDispatch(opts) {
     const finalPath = join(opts.outDir || "<temporary-directory>", "final.txt");
     const preview = {
       dryRun: true, mode: opts.mode, workdir: opts.cd, sandbox: opts.sandbox,
+      approvalPolicy: opts.approvalPolicy,
       argv: buildCodexArgv(opts, finalPath, windowsSandbox, hasPrompt),
       promptBytes: Buffer.byteLength(promptText), allowPaths: opts.allowPaths, strictScope: opts.strictScope,
     };
@@ -1132,6 +1150,9 @@ function executeCodexDispatch(opts) {
 
   const { env, strippedWindowsApps } = buildChildEnv(opts, currentDepth);
   const launch = resolveCodexLaunch();
+  const requestedApprovalPolicy = opts.approvalPolicy;
+  let approvalPolicy = requestedApprovalPolicy;
+  let approvalFallback = null;
 
   const publish = (extra) => {
     const result = {
@@ -1142,7 +1163,9 @@ function executeCodexDispatch(opts) {
       effort: opts.effort || (opts.withUserConfig ? configSummary.effort : null) || "(codex default)",
       sandbox: opts.sandbox,
       windowsSandbox,
-      approvalPolicy: opts.approvalPolicy,
+      requestedApprovalPolicy,
+      approvalPolicy,
+      approvalFallback,
       withUserConfig: opts.withUserConfig,
       strippedWindowsAppsCount: strippedWindowsApps.length,
       allowPaths: opts.allowPaths,
@@ -1214,7 +1237,17 @@ function executeCodexDispatch(opts) {
     process.exit(res.exitCode || 1);
   }
 
-  const codexArgv = buildCodexArgv(opts, run.finalPath, windowsSandbox, hasPrompt);
+  // Resolve compatibility before sending the task. Never replay a failed or denied turn.
+  if (requestedApprovalPolicy === "auto-review") {
+    const help = runCodexSync(launch, ["exec", "--help"], env);
+    if (!supportsAutoReview(help)) {
+      approvalPolicy = "never";
+      const reason = help.status === 0 ? "CLI does not advertise --approve-for-me" : "codex exec --help failed";
+      approvalFallback = `${reason}. Using workspace-write with approval_policy=never.`;
+      process.stderr.write(`codex-bridge: WARNING ${approvalFallback}\n`);
+    }
+  }
+  const codexArgv = buildCodexArgv({ ...opts, approvalPolicy }, run.finalPath, windowsSandbox, hasPrompt);
   const spawnArgs = [...launch.prefixArgs, ...codexArgv];
 
   const child = spawn(launch.executable, spawnArgs, {
@@ -1487,7 +1520,7 @@ function printResult(result, resultPath, asJson) {
     `[antigravity-codex] mode=${result.mode} status=${result.status} exit=${result.exitCode} duration=${(result.durationMs / 1000).toFixed(1)}s`
   );
   lines.push(
-    `model=${result.effectiveModel} effort=${result.effort} sandbox=${result.sandbox}${result.windowsSandbox ? ` (win:${result.windowsSandbox})` : ""} codex=${result.codexVersion ?? "?"}`
+    `model=${result.effectiveModel} effort=${result.effort} sandbox=${result.sandbox}${result.windowsSandbox ? ` (win:${result.windowsSandbox})` : ""} approval=${result.approvalPolicy} codex=${result.codexVersion ?? "?"}`
   );
   if (result.threadId) {
     lines.push(`threadId=${result.threadId}  (resume via: --session ${result.threadId})`);
@@ -1560,7 +1593,7 @@ function runDoctor(argv) {
 
   let version = null;
   let loginStatus = null;
-  let capabilities = { worktree: false, outputSchema: false, ignoreUserConfig: false, resume: false, fork: false, review: false };
+  let capabilities = { autoReview: false, worktree: false, outputSchema: false, ignoreUserConfig: false, resume: false, fork: false, review: false };
 
   if (launch.found) {
     const v = runCodexSync(launch, ["--version"], envCopy);
@@ -1570,6 +1603,7 @@ function runDoctor(argv) {
     const h = runCodexSync(launch, ["exec", "--help"], envCopy);
     const helpOut = h.stdout || "";
     capabilities = {
+      autoReview: supportsAutoReview(h),
       worktree: helpOut.includes("--worktree"),
       outputSchema: helpOut.includes("--output-schema"),
       ignoreUserConfig: helpOut.includes("--ignore-user-config"),
@@ -1580,6 +1614,9 @@ function runDoctor(argv) {
   }
 
   const warnings = [];
+  if (version && !capabilities.autoReview) {
+    warnings.push("Cannot confirm --approve-for-me support. Auto-review requests will use workspace-write with approval_policy=never if the check fails at dispatch.");
+  }
   if (config.effort === "ultra") {
     warnings.push("config.toml defaults model_reasoning_effort to `ultra`; bridge uses --ignore-user-config + explicit effort presets to avoid unintended ultra spend.");
   }

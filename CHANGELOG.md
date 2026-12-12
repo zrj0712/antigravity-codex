@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.1.0 · 工作区写入默认自动审批
+
+- `run`、`resume`、`fork` 在 `workspace-write` 下默认使用 `auto-review`。可用 `--approval-policy never` 或设置 `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL=never` 恢复 1.0.0 行为。
+- 审查和讨论保持 `read-only + never`，自检探测默认同样只读。完整访问不继承自动审批。非工作区写入模式拒绝不相容的审批参数。
+- `doctor --json` 新增 `capabilities.autoReview`。实际派发前检测 CLI 能力，未确认支持时提示并回退到 `workspace-write + never`。任务被拒绝后不会更换策略重试。
+- `--dry-run` 展示请求的审批策略，`result.json` 区分请求策略、实际传参和回退原因。
+
 ## 1.0.0 · 首个公开版本
 
 - 合并 `--full-access`、写入模式默认权限环境变量和只读模式回归测试。

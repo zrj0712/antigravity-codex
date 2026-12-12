@@ -19,6 +19,28 @@ node "$bridge" adversarial-review --cd "$repo" --uncommitted --focus "检查事�
 
 确认参数后，去掉 `--dry-run`，加上 `--json-summary` 获取结果。`--uncommitted` 包括已暂存和未暂存差异，未跟踪文件列出路径供模型按需读取。`--base main` 对比共同祖先到 HEAD 的提交，`--commit HEAD` 选择单个提交。三者互斥。大于 110 KiB 的内嵌差异会截断，需复核遗漏部分。
 
+## 审批与兼容性
+
+`run`、`resume` 和 `fork` 在 `workspace-write` 下按以下顺序选择审批策略。单次 `--approval-policy` 优先，其次读取 `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL`，两者均未设置时使用 `auto-review`。
+
+| 策略 | 适用情况 |
+| --- | --- |
+| `auto-review` | 传入 `codex exec --approve-for-me`。符合条件的请求由独立代理审批，可能获准、被拒绝或超时。 |
+| `never` | 不请求审批，沙箱外操作可能直接失败。适用于希望保持原有边界的任务。 |
+| `on-request` | 允许 Codex 按需申请审批。无人值守时请求可能无法完成。 |
+
+`review`、`adversarial-review`、`discuss` 始终请求 `read-only + never`。`doctor --probe` 默认同样只读。只读或完整访问模式忽略审批环境变量，不接受显式 `auto-review` 或 `on-request`。不支持的设置会报错。
+
+```powershell
+node "$bridge" doctor --json
+node "$bridge" run --message "检查默认审批策略" --dry-run
+node "$bridge" run --message "本次取消审批请求" --approval-policy never --dry-run
+```
+
+- `doctor --json` 中的 `capabilities.autoReview` 表示 CLI 帮助是否列出自动审批参数。`--dry-run` 不启动 Codex，`approvalPolicy` 仅表示请求的策略。
+- 实际派发前，若 `codex exec --help` 失败或未列出 `--approve-for-me`，桥接器会在标准错误流中提示，并回退到 `workspace-write + never`。若 CLI 还缺少其他所需参数，任务仍可能失败。
+- `result.json` 的 `requestedApprovalPolicy` 记录原始请求，`approvalPolicy` 记录最终选用的策略，`approvalFallback` 记录回退原因。实际派发后若发生拒绝、超时或组织策略限制，桥接器不会自动更换策略重跑任务。
+
 ## 权限选择
 
 `run`、`resume` 和 `fork` 优先使用显式参数，其次读取 `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX`，默认值为 `workspace-write`。变量还支持 `read-only` 和 `danger-full-access`。只读预设默认仍用只读。`review`、`adversarial-review` 和 `discuss` 始终请求只读。`doctor --probe` 默认只读，不继承写入权限变量。

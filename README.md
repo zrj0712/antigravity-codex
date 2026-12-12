@@ -46,13 +46,13 @@
 ```text
 请按 https://raw.githubusercontent.com/zrj0712/antigravity-codex/main/INSTALL.md
 为 Antigravity 全局安装 antigravity-codex。已有安装请保留，只做本地检查。
-完成后告诉我安装位置、Codex 登录状态、默认权限和当前设置，以及如何临时或长期调整权限。不要替我修改权限。
+完成后告诉我安装位置、Codex 登录状态、默认沙箱、审批策略和当前设置，以及如何临时或长期调整权限。不要替我修改权限。
 ```
 
 [查看 Agent 安装指南](INSTALL.md) · [手动安装](#手动安装)
 
 > [!NOTE]
-> 通过本 Skill 写代码时，Codex 默认请求 `workspace-write`（工作区可写），审查和讨论固定请求 `read-only`（只读）。默认 `approval_policy=never` 表示不弹出审批请求，超出沙箱范围的操作可能直接失败。你可以随时[自行调整权限](#模型与权限)。
+> 开发任务默认使用 **工作区写入 + 自动审批**。符合条件的请求会交给独立的审批代理判断，可能被拒绝。审查和讨论保持只读。你可以随时[调整权限和审批策略](#模型与权限)。
 
 ## 手动安装
 
@@ -66,7 +66,7 @@
 git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config/skills/antigravity-codex"
 ```
 
-也可下载 [Release 中的技能安装包](https://github.com/zrj0712/antigravity-codex/releases/latest)，解压后将 `antigravity-codex` 文件夹放到以下任一位置。
+也可下载 [main 分支源码](https://github.com/zrj0712/antigravity-codex/archive/refs/heads/main.zip)，解压后将最外层目录改名为 `antigravity-codex`，放到以下任一位置。[Release 安装包](https://github.com/zrj0712/antigravity-codex/releases/latest) 从 1.1.0 起默认启用自动审批。
 
 | 使用范围 | 安装后应能找到的文件 |
 | --- | --- |
@@ -92,7 +92,7 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 
 </details>
 
-`doctor` 应显示 CLI 版本和 `authenticated`。预览应显示 `"dryRun": true`。查看 `sandbox` 字段确认当前请求的权限，未设置覆盖时为 `workspace-write`。这两条命令都不会调用模型。
+`doctor` 应显示 CLI 版本和 `authenticated`。默认预览应显示 `"dryRun": true`、`"sandbox": "workspace-write"` 和 `"approvalPolicy": "auto-review"`。这两条命令都不会调用模型。
 
 ## 使用方式
 
@@ -119,6 +119,11 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 | 方案讨论 | `discuss` | `gpt-6.3-astra` | medium |
 
 账号支持的模型可能不同，详见[完整预设与覆盖方法](references/model-routing.md)。
+
+**审批策略**　`run`、`resume`、`fork` 在 `workspace-write` 下默认启用 [Codex 自动审批](https://learn.chatgpt.com/docs/sandboxing/auto-review)。桥接器在派发前检查 `codex exec --help`。如果无法确认支持 `--approve-for-me`，会提示并保留工作区沙箱，回退到 `never`。审查、讨论和默认自检探测均使用 `read-only + never`。
+
+- 单次使用 `--approval-policy never` 可取消审批请求，受限操作可能直接失败。`on-request` 允许请求审批，在无人值守的环境中可能无法获得回应。
+- 长期设置 `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL`，可选 `auto-review`、`never`、`on-request`。显式参数优先。设为 `never` 即可恢复 1.0.0 的默认行为。详见[审批与兼容性](docs/guide.md)。
 
 **临时调整**　直接告诉 Antigravity「这次让 Codex 只读分析，不修改文件」或「这次允许 Codex 在工作区写入」。对应参数为 `--read-only` 和 `--sandbox workspace-write`。若只需要联网，可在工作区写入模式下单独加 `--network-access`。
 

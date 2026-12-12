@@ -46,13 +46,13 @@ Paste this into an agent with web access and permission to work on your machine.
 ```text
 Follow https://raw.githubusercontent.com/zrj0712/antigravity-codex/main/INSTALL.md
 to install antigravity-codex globally for Antigravity. Keep any existing installation and run local checks only.
-Report the install path, Codex login status, default permissions, current settings and how to change permissions for one run or future runs. Leave my settings unchanged.
+Report the install path, Codex login status, default sandbox and approval policy, current settings and how to change permissions for one run or future runs. Leave my settings unchanged.
 ```
 
 [Agent installation guide](INSTALL.md) · [Manual installation](#manual-installation)
 
 > [!NOTE]
-> This skill requests `workspace-write` for coding by default and `read-only` for reviews and discussions. The default `approval_policy=never` suppresses approval prompts. Commands outside the sandbox may fail. You can [adjust permissions](#models-and-permissions) at any time.
+> Coding defaults to **workspace-write with automatic approval review**. A separate reviewer can approve or deny eligible requests. Reviews and discussions stay read-only. You can [adjust permissions and approvals](#models-and-permissions) at any time.
 
 ## Manual installation
 
@@ -66,7 +66,7 @@ For a global installation in PowerShell, Bash or Zsh, back up any existing copy 
 git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config/skills/antigravity-codex"
 ```
 
-Alternatively, extract the [skill ZIP from the latest release](https://github.com/zrj0712/antigravity-codex/releases/latest) and place the `antigravity-codex` folder in either location below.
+Alternatively, extract the [main branch ZIP](https://github.com/zrj0712/antigravity-codex/archive/refs/heads/main.zip), rename the top-level folder to `antigravity-codex` and place it in either location below. [Release packages](https://github.com/zrj0712/antigravity-codex/releases/latest) default to automatic approval review starting with 1.1.0.
 
 | Scope | Expected entry point |
 | --- | --- |
@@ -92,7 +92,7 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 
 </details>
 
-Look for the CLI version and `authenticated` in the doctor report. The preview should include `"dryRun": true` and, with default settings, `"sandbox": "workspace-write"`. Both commands run without a model request.
+Look for the CLI version and `authenticated` in the doctor report. The default preview includes `"dryRun": true`, `"sandbox": "workspace-write"` and `"approvalPolicy": "auto-review"`. Both commands run without a model request.
 
 ## Usage
 
@@ -119,6 +119,11 @@ A new Codex session cannot read the Antigravity conversation directly. Antigravi
 | Design discussion | `discuss` | `gpt-6.3-astra` | medium |
 
 Availability varies by account. See [all presets and overrides](references/model-routing.md).
+
+**Approvals** — In `workspace-write`, `run`, `resume` and `fork` default to [automatic review](https://learn.chatgpt.com/docs/sandboxing/auto-review). If `codex exec --help` cannot confirm `--approve-for-me` support, the bridge warns and uses `workspace-write + never` before dispatch. Reviews, discussions and the default doctor probe use `read-only + never`.
+
+- Use `--approval-policy never` to skip approval requests. Restricted actions can fail. `on-request` permits approval requests, which may go unanswered in unattended sessions.
+- Set `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL` to `auto-review`, `never` or `on-request` for future runs. Explicit flags take priority. Choose `never` to restore the 1.0.0 default.
 
 **For one task**, tell Antigravity to keep Codex read-only or allow workspace edits. The corresponding flags are `--read-only` and `--sandbox workspace-write`. If you only need network access, add `--network-access` to workspace-write mode.
 
