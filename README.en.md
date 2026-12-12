@@ -1,56 +1,100 @@
-# Antigravity × Codex
+<h1 align="center">Antigravity × Codex</h1>
 
-[简体中文](README.md) · [Model routing](references/model-routing.md) · [Brief templates](references/brief-templates.md) · [MIT](LICENSE)
+<p align="center">
+  <strong>Delegate tasks to your local Codex CLI from Antigravity. Verify the diff and test results in the same workflow.</strong>
+</p>
 
-An Antigravity skill for handing a bounded task to your local Codex CLI. Antigravity owns the contract, integration and verification. Codex can implement a change, investigate a bug, review a diff or discuss a design. The bridge uses Node.js built-ins and Git.
+<p align="center">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb"></a>
+  <a href="package.json"><img alt="Node.js 22+" src="https://img.shields.io/badge/Node.js-22%2B-43853d"></a>
+  <a href="scripts/codex-bridge.mjs"><img alt="Zero npm dependencies" src="https://img.shields.io/badge/npm_dependencies-0-475569"></a>
+</p>
 
-> Ask Codex to fix duplicate orders under concurrent requests. Allow edits only in backend/ and tests/backend/. Add a regression test and leave the changes uncommitted for review.
+<p align="center">
+  <a href="README.md">简体中文</a> · English
+  <br>
+  <a href="#quick-start">Quick start</a> · <a href="#examples">Examples</a> · <a href="docs/guide.md">CLI guide (中文)</a> · <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-## Get started
+Try this prompt in Antigravity.
 
-Use Node.js 22+, Git and an authenticated [Codex CLI](https://developers.openai.com/codex/cli/). The development baseline is Windows, Node 24 and codex-cli 0.177.3. Check the flags available in your CLI before dispatching.
+> Ask Codex to review my uncommitted changes. If creating an order fails, does the inventory update roll back? Keep the review read-only and include file names, line numbers and suggested fixes.
 
-Extract the skill ZIP into one [Antigravity skill root](https://antigravity.google/docs/skills/). For a source download, rename the extracted folder to `antigravity-codex`. Back up any previous installation first. The entry point should be at one of these paths.
+`antigravity-codex` starts a fresh read-only session for this review. Antigravity checks the findings against the code. When you want a fix, you can specify allowed paths, resume an implementation session or try another approach in a separate Git worktree.
 
-- Global installation — `~/.gemini/config/skills/antigravity-codex/SKILL.md`
-- Project installation — `.agents/skills/antigravity-codex/SKILL.md`
+## Quick start
 
-From a Git repository, check a global install in PowerShell.
+You need [Antigravity](https://antigravity.google/docs/skills/), [Node.js](https://nodejs.org/) 22+, Git and an authenticated [Codex CLI](https://developers.openai.com/codex/cli/). Skip `npm install`.
 
-```powershell
-$bridge = Join-Path $HOME ".gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs"
-node "$bridge" doctor
-node "$bridge" adversarial-review --uncommitted --focus "transaction rollback" --dry-run
-```
+### 1. Install the skill
 
-In a POSIX shell use the same commands after setting the variable below.
+Select **Code → Download ZIP** on GitHub. Extract the archive and rename the folder containing `SKILL.md` to `antigravity-codex`. Back up any existing installation and place the folder in one of the locations below.
+
+| Scope | Expected entry point |
+| --- | --- |
+| All projects | `~/.gemini/config/skills/antigravity-codex/SKILL.md` |
+| Current project | `.agents/skills/antigravity-codex/SKILL.md` |
+
+### 2. Check the installation
+
+From the root of your target Git repository, run these commands for a global install in PowerShell, Bash or Zsh.
 
 ```sh
-bridge="$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs"
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" doctor
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" adversarial-review --uncommitted --dry-run
 ```
 
-Start a new conversation in Antigravity and explicitly ask for Codex. The skill excludes casual mentions, quoted instructions and unrelated tasks. The host selects skills. Remove `--dry-run` to dispatch a live request. Both live dispatch and `doctor --probe` may use paid quota.
+<details>
+<summary>Commands for a project installation</summary>
 
-## Choose a workflow
+```sh
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs doctor
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs adversarial-review --uncommitted --dry-run
+```
 
-| Command | Purpose |
+</details>
+
+Look for the CLI version and `authenticated` in the doctor report. The preview should include `"dryRun": true` and `"sandbox": "read-only"`. Both commands run without a model request.
+
+### 3. Request a review
+
+Open a project with uncommitted changes in Antigravity. Start a new conversation and paste the prompt above. The skill delegates only when you explicitly request Codex. Live requests send task details and relevant code to the model provider and may consume quota.
+
+> [!TIP]
+> A successful run can still uncover problems. Check `parsedOutput.verdict` in `result.json`. If it says `needs-attention`, verify the evidence and recommendations in `parsedOutput.findings`.
+
+## Examples
+
+| Ask Antigravity | Command |
 | --- | --- |
-| `run --structured` | Implement a scoped change with a [structured report](schemas/backend-task.schema.json) |
-| `resume --session ID` | Send a correction to an existing session |
-| `fork --session ID` | Explore another approach with the same conversation history |
-| `discuss` | Ask a read-only question, optionally continuing a discussion |
-| `review` | Run native Codex review |
-| `adversarial-review` | Inspect a diff in a fresh session with a [review report](schemas/review-output.schema.json) |
-| `worktree` | Create, inspect or remove a detached Git worktree |
+| Ask Codex to compare two cache invalidation strategies without editing files. | `discuss` |
+| Have Codex fix duplicate orders and add a regression test. Limit edits to `backend/` and `tests/backend/`. | `run --structured` |
+| Ask Codex to continue the previous implementation and test retries after a timeout. | `resume --session` |
+| Ask Codex to fork the previous session and try a unique database constraint in a separate worktree. | `fork --session` + `worktree` |
+| Run a native Codex review of this branch against main. | `review --base main` |
 
-Write modes request `workspace-write` by default. Reviews and discussions request `read-only`. Use `--allow-paths` with `--strict-scope` to check Git changes after the run. Use separate worktrees for parallel writers. See [security and privacy](SECURITY.md) before sending code or sharing artifacts.
+**Permissions** — Reviews and discussions request `read-only`. Implementation, resume and fork default to `workspace-write`. The `--strict-scope` check detects changes after execution. Use separate worktrees for parallel edits. See [security and privacy](SECURITY.md).
 
-The original presets use `gpt-6.2-sol` and `gpt-6.3-astra`. Availability varies. Set `--model` and `--effort` explicitly or use `--inherit-config-model` for CLI defaults. Add `--with-user-config` only when you also want local configuration and integrations.
+## FAQ
 
-Check `result.json` and [verify the diff](references/review-and-land.md). An exit code of 0 may still accompany `parsedOutput.status = "blocked"` or `parsedOutput.verdict = "needs-attention"`.
+<details>
+<summary>What if my account cannot use a preset model?</summary>
 
-## Development
+Tell Antigravity which model to use or pass `--model` and `--effort`. Use `--inherit-config-model` for CLI defaults. Add `--with-user-config` to load local settings, which can also enable other integrations. See [model routing](references/model-routing.md).
 
-Run `npm run check` for syntax checks and offline tests. After committing, run `npm run package` to build the installable ZIP and SHA-256 from HEAD. No dependency installation is required. See [contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
+</details>
 
-An independent community project, unaffiliated with Google or OpenAI. [MIT license](LICENSE).
+<details>
+<summary>How do I verify which files changed?</summary>
+
+Check `touchedDuringRun` and `scopeViolations` in `result.json`. Inspect `git diff`, `git diff --cached` and untracked files. Concurrent writers can also affect these results. Follow the [verification checklist](references/review-and-land.md).
+
+</details>
+
+## Support and contributions
+
+For bugs, open an issue with the [bug report template](.github/ISSUE_TEMPLATE/bug_report.md). Include versions, reproduction steps and redacted errors. Report sensitive issues [privately](SECURITY.md).
+
+Run `npm run check` from the source root for offline tests. [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Brief templates](references/brief-templates.md)
+
+Maintained by [@zrj0712](https://github.com/zrj0712) under the [MIT license](LICENSE). An independent project unaffiliated with Google or OpenAI.

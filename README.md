@@ -1,67 +1,100 @@
-# Antigravity × Codex
+<h1 align="center">Antigravity × Codex</h1>
 
-[English](README.en.md) · [使用手册](docs/guide.md) · [模型路由](references/model-routing.md) · [MIT](LICENSE)
+<p align="center">
+  <strong>在 Antigravity 里把任务交给本地 Codex，按实际改动和测试结果验收。</strong>
+</p>
 
-一个让 Antigravity 按需调用本地 Codex CLI 的社区 Skill。你可以把后端实现、疑难 Bug 或一次独立审查交给 Codex，由 Antigravity 约定接口、联调并复核结果。
+<p align="center">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-2563eb"></a>
+  <a href="package.json"><img alt="Node.js 22+" src="https://img.shields.io/badge/Node.js-22%2B-43853d"></a>
+  <a href="scripts/codex-bridge.mjs"><img alt="Zero npm dependencies" src="https://img.shields.io/badge/npm_dependencies-0-475569"></a>
+</p>
 
-> 让 Codex 实现订单幂等，只改 backend/ 和 tests/backend/。先按现有接口补回归测试，完成后把实际改动和测试结果交给我，不要提交。
+<p align="center">
+  简体中文 · <a href="README.en.md">English</a>
+  <br>
+  <a href="#快速开始">快速开始</a> · <a href="#使用示例">使用示例</a> · <a href="docs/guide.md">使用手册</a> · <a href="CONTRIBUTING.md">参与贡献</a>
+</p>
 
-桥接器从标准输入发送 UTF-8 任务，记录会话 ID、命令结果和 Git 变化。返工可以接着同一会话，独立审查可以另起只读会话。脚本只使用 Node.js 内置模块。
+在 Antigravity 对话里试试这句话。
 
-## 安装与首次验证
+> 让 Codex 审查我还没提交的改动，重点看订单写入失败时库存会不会回滚。只读，给出文件、行号和修复建议。
 
-准备 Node.js 22 或更高版本、Git 和已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。在终端用 `codex --version` 和 `codex login status` 确认环境。开发基线为 Windows、Node.js 24 和 codex-cli 0.177.3，各版本支持的选项可能不同。
+`antigravity-codex` 会为这次审查开启独立的只读会话。Antigravity 再对照代码复核每条发现。需要修复时，你可以限定可改目录、沿用上次会话，或在独立 Git 工作树里尝试另一种实现。
 
-1. 下载 `antigravity-codex-v1.0.0.zip`，按需核对同名 `.sha256` 文件。也可以下载仓库源码，将最外层目录改名为 `antigravity-codex`。
-2. 将整个 `antigravity-codex` 目录放入下表中的一个位置。已有同名技能时先备份。确认 `SKILL.md` 直接位于该目录下。[Antigravity 技能目录说明](https://antigravity.google/docs/skills/)
-3. 在目标 Git 仓库中运行下面的检查。然后在 Antigravity 中新开对话，明确说出“让 Codex …”。
+## 快速开始
 
-| 安装范围 | 安装后的入口 |
+需要 [Antigravity](https://antigravity.google/docs/skills/)、[Node.js](https://nodejs.org/) 22+、Git 和已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。无需运行 `npm install`。
+
+### 1. 安装技能
+
+在 GitHub 选择 **Code → Download ZIP**。解压后，把含有 `SKILL.md` 的文件夹改名为 `antigravity-codex`，放到以下任一位置。已有同名目录时先备份。
+
+| 使用范围 | 安装后应能找到的文件 |
 | --- | --- |
-| 全局 | `~/.gemini/config/skills/antigravity-codex/SKILL.md` |
-| 当前项目 | `.agents/skills/antigravity-codex/SKILL.md` |
+| 所有项目 | `~/.gemini/config/skills/antigravity-codex/SKILL.md` |
+| 仅当前项目 | `.agents/skills/antigravity-codex/SKILL.md` |
 
-**PowerShell**（全局安装）
+### 2. 验证安装
 
-```powershell
-$bridge = Join-Path $HOME ".gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs"
-node "$bridge" doctor
-node "$bridge" adversarial-review --uncommitted --focus "事务回滚" --dry-run
-```
-
-**macOS / Linux**（全局安装）
+在目标 Git 仓库根目录运行以下命令。全局安装的示例适用于 PowerShell、Bash 和 Zsh。
 
 ```sh
-bridge="$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs"
-node "$bridge" doctor
-node "$bridge" discuss --message "梳理项目的模块依赖" --dry-run
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" doctor
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" adversarial-review --uncommitted --dry-run
 ```
 
-项目安装时将脚本路径改为 `.agents/skills/antigravity-codex/scripts/codex-bridge.mjs`。`doctor` 查看本机状态，`--dry-run` 只预览参数。去掉 `--dry-run` 或执行 `doctor --probe` 会调用模型，可能消耗额度。
+<details>
+<summary>使用项目级安装？展开查看命令</summary>
 
-## 在 Antigravity 中使用
+```sh
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs doctor
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs adversarial-review --uncommitted --dry-run
+```
 
-| 你可以这样说 | 对应操作 |
+</details>
+
+`doctor` 应显示 CLI 版本和 `authenticated`。预览结果应包含 `"dryRun": true` 和 `"sandbox": "read-only"`。这两条命令都不会调用模型。
+
+### 3. 发起第一次审查
+
+在 Antigravity 打开有未提交改动的项目，新建对话并发送页首示例。技能只在你明确要求使用 Codex 时委派任务。实际调用会把相关代码和任务发送给模型服务，可能消耗额度。
+
+> [!TIP]
+> 审查运行成功只表示流程完成。打开 `result.json`，查看 `parsedOutput.verdict`。如果是 `needs-attention`，请逐项核对 `parsedOutput.findings` 里的证据和建议。
+
+## 使用示例
+
+| 你可以这样说 | 对应命令 |
 | --- | --- |
-| 让 Codex 只读讨论一下缓存失效策略，先别写代码 | `discuss`，可接续讨论 |
-| 用 Codex 修复并发重复下单，补一条能复现的测试 | `run`，按难度选预设 |
-| 让 Codex 在上次会话里修复遗漏的边界条件 | `resume --session`，发送增量要求 |
-| 让 Codex 基于上次会话尝试另一个实现 | `fork --session`，文件隔离另用 worktree |
-| 用 Codex 审查未提交的改动，重点看租户隔离，给结构化结论 | `adversarial-review`，只读新会话 |
+| 让 Codex 比较两种缓存失效方案，先别改代码。 | `discuss` |
+| 让 Codex 修复重复下单，只改 `backend/` 和 `tests/backend/`，补回归测试。 | `run --structured` |
+| 让 Codex 接着上次实现，补测请求超时后的重试。 | `resume --session` |
+| 让 Codex 从上次会话分叉，在独立工作树里试试数据库唯一约束。 | `fork --session` + `worktree` |
+| 让 Codex 做一次原生代码审查，对比当前分支与 main。 | `review --base main` |
 
-技能只在用户明确要求调用时委派任务。提问“Codex 是什么”、引用示例或普通开发请求都不应触发调用。实际技能选择由宿主负责。
+**权限边界**　审查和讨论请求 `read-only`，实现、续接和分叉默认请求 `workspace-write`。`--strict-scope` 只能在执行后检测越界改动。并行编辑请使用独立工作树。详见[安全与隐私](SECURITY.md)。
 
-## 默认行为与兼容性
+## 常见问题
 
-- **写入权限**　`run`、`resume`、`fork` 默认请求 `workspace-write`。原私用版的完整访问保留为显式选项。`review`、`adversarial-review`、`discuss` 固定请求 `read-only`。
-- **模型选择**　沿用原作者的 `gpt-6.2-sol` 和 `gpt-6.3-astra` 预设，账号可用性因环境而异。可传 `--model` 和 `--effort`，或用 `--inherit-config-model` 交给 CLI 选择。有关本机配置的读取方式见[使用手册](docs/guide.md)。
-- **验收**　`--strict-scope` 在运行结束后检查改动，无法阻止写入。退出码为 0 时仍要看 `parsedOutput.status` 或 `parsedOutput.verdict`、实际差异和测试结果。
-- **隐私**　任务、代码差异和命令输出可能进入模型上下文及本地日志。使用前请阅读[安全说明](SECURITY.md)，请勿公开原始日志。
+<details>
+<summary>预设模型不可用怎么办？</summary>
 
-## 开发与发布
+告诉 Antigravity 使用你账号支持的模型，或在命令行传入 `--model` 和 `--effort`。`--inherit-config-model` 让 CLI 选择默认值。需要读取本机配置时再加 `--with-user-config`，这也可能启用本地集成。参见[模型路由表](references/model-routing.md)。
 
-在源码仓库根目录执行 `npm run check` 运行离线测试。提交修改后执行 `npm run package`，即可从当前 Git 提交生成仅含技能运行文件和许可证的 ZIP 及 SHA-256。无需 `npm install`。
+</details>
 
-[贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [技能入口](SKILL.md) · [任务模板](references/brief-templates.md)
+<details>
+<summary>如何确认 Codex 实际改了哪些文件？</summary>
 
-本项目由社区独立维护，与 Google 或 OpenAI 无官方隶属关系。代码和文档采用 [MIT 许可证](LICENSE)。
+查看 `result.json` 中的 `touchedDuringRun` 和 `scopeViolations`，再核对 `git diff`、`git diff --cached` 和未跟踪文件。其他进程同期写入也会影响结果。参见[独立验收清单](references/review-and-land.md)。
+
+</details>
+
+## 支持与贡献
+
+遇到问题时，请按[问题模板](.github/ISSUE_TEMPLATE/bug_report.md)在仓库 Issues 中提供版本、复现步骤和脱敏后的错误。安全问题请走[私下报告渠道](SECURITY.md)。
+
+开发者可在源码根目录运行 `npm run check` 执行离线测试。[贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [任务模板](references/brief-templates.md)
+
+由 [@zrj0712](https://github.com/zrj0712) 维护，采用 [MIT 许可证](LICENSE)。本项目独立于 Google 和 OpenAI。
