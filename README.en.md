@@ -1,7 +1,7 @@
 <h1 align="center">Antigravity × Codex</h1>
 
 <p align="center">
-  <strong>Delegate tasks to your local Codex CLI from Antigravity. Verify the diff and test results in the same workflow.</strong>
+  <strong>Split development work between Antigravity and Codex in one project.</strong>
 </p>
 
 <p align="center">
@@ -14,22 +14,30 @@
 <p align="center">
   <a href="README.md">简体中文</a> · English
   <br>
-  <a href="#quick-start">Quick start</a> · <a href="#examples">Examples</a> · <a href="docs/guide.md">CLI guide (中文)</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#default-roles">Default roles</a> · <a href="#features">Features</a> · <a href="#quick-start">Quick start</a> · <a href="#usage">Usage</a> · <a href="docs/guide.md">CLI guide (中文)</a>
 </p>
 
-Try this prompt in Antigravity.
+**antigravity-codex** is a collaboration skill for [Google Antigravity](https://antigravity.google/docs/skills/). It connects Antigravity to your local [OpenAI Codex CLI](https://developers.openai.com/codex/cli/) so the two agents can divide the work on a single development task.
 
-> Ask Codex to review my uncommitted changes. If creating an order fails, does the inventory update roll back? Keep the review read-only and include file names, line numbers and suggested fixes.
+Describe the goal in Antigravity and explicitly ask to involve Codex. Antigravity splits the task, sends Codex the relevant project context, interface definitions and test requirements, and works on its own part. It then integrates the changes and verifies the result. You can manage the work from one conversation without relaying messages or copying code between tools.
 
-`antigravity-codex` starts a fresh read-only session for this review. Antigravity checks the findings against the code. When you want a fix, you can specify allowed paths, resume an implementation session or try another approach in a separate Git worktree.
+## Default roles
 
-```mermaid
-flowchart LR
-  A["Antigravity · Define scope"] --> B["Codex · Implement or review"]
-  B --> C["Git diff and structured report"]
-  C --> D["Antigravity · Verify"]
-  D -->|Revise| B
-```
+| Antigravity | Codex |
+| --- | --- |
+| Break down requirements, design the architecture and define shared interfaces | Implement backend services, business logic and unit tests against those interfaces |
+| Build the UI, interactions and client state management | Handle database migrations, complex refactors and difficult bugs |
+| Integrate changes, rerun tests and verify acceptance criteria | Report changes, tests and outstanding issues, then address feedback |
+
+You can change the split. Give one agent an entire module and ask the other to review it independently, or have both discuss a design before editing code.
+
+## Features
+
+- **Explicit delegation.** Antigravity involves Codex only when requested. It selects a model and reasoning effort for the task unless you specify them.
+- **Parallel development.** Once the interface is agreed, Codex can work in a separate Git worktree while Antigravity continues in the main checkout.
+- **Session continuity.** Antigravity can send a failing test back to the original Codex session or fork the conversation to explore an alternative.
+- **Change verification.** The bridge compares Git state before and after a run. Antigravity checks the actual changes, scope and test results against the [implementation report](schemas/backend-task.schema.json).
+- **Independent review.** A fresh read-only Codex session can produce a [review report](schemas/review-output.schema.json) with severity, file locations and suggested fixes.
 
 ## Quick start
 
@@ -43,7 +51,7 @@ For a global installation in PowerShell, Bash or Zsh, back up any existing copy 
 git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config/skills/antigravity-codex"
 ```
 
-Alternatively, Select **Code → Download ZIP** on GitHub. Extract the archive and rename the folder containing `SKILL.md` to `antigravity-codex`. Back up any existing installation and place the folder in one of the locations below.
+Alternatively, extract the [skill ZIP from the latest release](https://github.com/zrj0712/antigravity-codex/releases/latest) and place the `antigravity-codex` folder in either location below.
 
 | Scope | Expected entry point |
 | --- | --- |
@@ -56,7 +64,7 @@ From the root of your target Git repository, run these commands for a global ins
 
 ```sh
 node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" doctor
-node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" adversarial-review --uncommitted --dry-run
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" run --preset backend --message "Preview backend task" --dry-run
 ```
 
 <details>
@@ -64,31 +72,27 @@ node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" ad
 
 ```sh
 node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs doctor
-node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs adversarial-review --uncommitted --dry-run
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset backend --message "Preview backend task" --dry-run
 ```
 
 </details>
 
-Look for the CLI version and `authenticated` in the doctor report. The preview should include `"dryRun": true` and `"sandbox": "read-only"`. Both commands run without a model request.
+Look for the CLI version and `authenticated` in the doctor report. The preview should include `"dryRun": true` and, with default settings, `"sandbox": "workspace-write"`. Both commands run without a model request.
 
-### 3. Request a review
+## Usage
 
-Open a project with uncommitted changes in Antigravity. Start a new conversation and paste the prompt above. The skill delegates only when you explicitly request Codex. Live requests send task details and relevant code to the model provider and may consume quota.
+Start a new Antigravity conversation in your project and describe how to divide the work. You can use plain language without writing CLI commands.
 
-> [!TIP]
-> A successful run can still uncover problems. Check `parsedOutput.verdict` in `result.json`. If it says `needs-attention`, verify the evidence and recommendations in `parsedOutput.findings`.
-
-## Examples
-
-| Ask Antigravity | Command |
+| Workflow | Prompt for Antigravity |
 | --- | --- |
-| Ask Codex to compare two cache invalidation strategies without editing files. | `discuss` |
-| Have Codex fix duplicate orders and add a regression test. Limit edits to `backend/` and `tests/backend/`. | `run --structured` |
-| Ask Codex to continue the previous implementation and test retries after a timeout. | `resume --session` |
-| Ask Codex to fork the previous session and try a unique database constraint in a separate worktree. | `fork --session` + `worktree` |
-| Run a native Codex review of this branch against main. | `review --base main` |
+| Automatic assignment | Build full-text search with Codex. Divide the work, integrate the changes and run the tests. |
+| Parallel UI and backend | Build the upload UI while Codex implements resumable multipart uploads in a separate worktree. Agree on the API first. |
+| Cross-stack debugging | Messages appear twice after reconnecting. Check client subscriptions while Codex traces server retries. Follow the same message ID. |
+| Separate tests from implementation | Ask Codex to reproduce the CSV column shift in a failing test. Fix the parser yourself, then rerun the tests. |
+| Design discussion | Evaluate offline editing conflicts independently with Codex. Summarize disagreements before changing any code. |
+| Independent verification | I implemented export. Compare the UI data with the CSV while Codex reviews the filters in read-only mode. |
 
-**Permissions** — Reviews and discussions request `read-only`. Implementation, resume and fork default to `workspace-write`. The `--strict-scope` check detects changes after execution. Use separate worktrees for parallel edits. See [security and privacy](SECURITY.md).
+A new Codex session cannot read the Antigravity conversation directly. Antigravity prepares a [task brief](references/brief-templates.md) for Codex. Live requests send the relevant content to the model provider and may consume quota.
 
 ## Models and permissions
 
@@ -100,6 +104,8 @@ Open a project with uncommitted changes in Antigravity. Start a new conversation
 | Design discussion | `discuss` | `gpt-6.3-astra` | medium |
 
 Availability varies by account. See [all presets and overrides](references/model-routing.md). Set `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` to choose the write-mode default. Explicit flags take priority. `--full-access` removes sandbox isolation. Use it only in explicitly authorized, isolated environments.
+
+**Permissions** — Reviews and discussions request `read-only`. Implementation, resume and fork default to `workspace-write`. The `--strict-scope` check detects changes after execution and cannot prevent writes. See [security and privacy](SECURITY.md).
 
 ## FAQ
 

@@ -1,7 +1,7 @@
 <h1 align="center">Antigravity × Codex</h1>
 
 <p align="center">
-  <strong>在 Antigravity 里把任务交给本地 Codex，按实际改动和测试结果验收。</strong>
+  <strong>让 Antigravity 和 Codex 分工开发同一个项目。</strong>
 </p>
 
 <p align="center">
@@ -14,22 +14,30 @@
 <p align="center">
   简体中文 · <a href="README.en.md">English</a>
   <br>
-  <a href="#快速开始">快速开始</a> · <a href="#使用示例">使用示例</a> · <a href="docs/guide.md">使用手册</a> · <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="#默认分工">默认分工</a> · <a href="#核心功能">核心功能</a> · <a href="#快速开始">快速开始</a> · <a href="#使用方式">使用方式</a> · <a href="docs/guide.md">使用手册</a>
 </p>
 
-在 Antigravity 对话里试试这句话。
+**antigravity-codex** 是一款让 [Google Antigravity](https://antigravity.google/docs/skills/) 和 [OpenAI Codex CLI](https://developers.openai.com/codex/cli/) 协同开发的 Skill。它安装在 Antigravity 中，支持自动拆分任务、并行开发、联调返工和独立代码审查。
 
-> 让 Codex 审查我还没提交的改动，重点看订单写入失败时库存会不会回滚。只读，给出文件、行号和修复建议。
+你在一个对话里提出需求，指定 Codex 参与。Antigravity 会通过本机的 Codex CLI 分派任务，传递接口约定和测试要求，同时完成自己负责的部分，最后整合代码并验证结果。你无需在两个窗口之间来回转述需求、复制代码或传递报错。
 
-`antigravity-codex` 会为这次审查开启独立的只读会话。Antigravity 再对照代码复核每条发现。需要修复时，你可以限定可改目录、沿用上次会话，或在独立 Git 工作树里尝试另一种实现。
+## 默认分工
 
-```mermaid
-flowchart LR
-  A["Antigravity · 明确接口与范围"] --> B["Codex · 实现或审查"]
-  B --> C["Git 差异与结构化报告"]
-  C --> D["Antigravity · 独立复核"]
-  D -->|返工| B
-```
+| Antigravity 负责 | Codex 负责 |
+| --- | --- |
+| 拆解需求、设计架构、确定前后端接口 | 按接口实现后端服务、业务逻辑和单元测试 |
+| 开发前端页面、实现交互逻辑、管理客户端状态 | 处理数据库迁移、复杂重构和疑难 Bug |
+| 整合代码、联调、独立复测和最终验收 | 汇报改动、测试结果和遗留问题，按反馈返工 |
+
+分工可以调整。你可以指定某一方负责整个模块，让另一方独立审查，也可以让双方先讨论方案，暂时不改代码。
+
+## 核心功能
+
+- **按需调用**　只有你明确要求使用 Codex 时才启用协作。Antigravity 会根据任务选择模型和推理强度，也支持你直接指定。
+- **并行开发**　双方先约定接口，再分头实现。Codex 可以在独立的 Git 工作树里开发，Antigravity 同时在主工作区继续工作。
+- **会话续接**　联调发现问题时，Antigravity 可以把失败用例发回原 Codex 会话，也能从已有会话分叉，探索另一种实现。
+- **变更核对**　桥接脚本记录运行前后的 Git 差异。Antigravity 对照[交付报告](schemas/backend-task.schema.json)检查实际改动、修改范围和测试结果。
+- **独立审查**　可让 Codex 在新的只读会话中复核实现，返回包含严重程度、文件位置和修复建议的[审查报告](schemas/review-output.schema.json)。
 
 ## 快速开始
 
@@ -43,7 +51,7 @@ flowchart LR
 git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config/skills/antigravity-codex"
 ```
 
-也可以在 GitHub 选择 **Code → Download ZIP**。解压后，把含有 `SKILL.md` 的文件夹改名为 `antigravity-codex`，放到以下任一位置。已有同名目录时先备份。
+也可下载 [Release 中的技能安装包](https://github.com/zrj0712/antigravity-codex/releases/latest)，解压后将 `antigravity-codex` 文件夹放到以下任一位置。
 
 | 使用范围 | 安装后应能找到的文件 |
 | --- | --- |
@@ -56,7 +64,7 @@ git clone https://github.com/zrj0712/antigravity-codex.git "$HOME/.gemini/config
 
 ```sh
 node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" doctor
-node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" adversarial-review --uncommitted --dry-run
+node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" run --preset backend --message "Preview backend task" --dry-run
 ```
 
 <details>
@@ -64,31 +72,27 @@ node "$HOME/.gemini/config/skills/antigravity-codex/scripts/codex-bridge.mjs" ad
 
 ```sh
 node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs doctor
-node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs adversarial-review --uncommitted --dry-run
+node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset backend --message "Preview backend task" --dry-run
 ```
 
 </details>
 
-`doctor` 应显示 CLI 版本和 `authenticated`。预览结果应包含 `"dryRun": true` 和 `"sandbox": "read-only"`。这两条命令都不会调用模型。
+`doctor` 应显示 CLI 版本和 `authenticated`。预览结果应包含 `"dryRun": true` 和默认的 `"sandbox": "workspace-write"`。这两条命令都不会调用模型。
 
-### 3. 发起第一次审查
+## 使用方式
 
-在 Antigravity 打开有未提交改动的项目，新建对话并发送页首示例。技能只在你明确要求使用 Codex 时委派任务。实际调用会把相关代码和任务发送给模型服务，可能消耗额度。
+安装后，在项目里新开一个 Antigravity 对话，用自然语言说明分工即可。日常使用无需手写 CLI 命令。
 
-> [!TIP]
-> 审查运行成功只表示流程完成。打开 `result.json`，查看 `parsedOutput.verdict`。如果是 `needs-attention`，请逐项核对 `parsedOutput.findings` 里的证据和建议。
-
-## 使用示例
-
-| 你可以这样说 | 对应命令 |
+| 协作方式 | 可以直接发给 Antigravity 的指令 |
 | --- | --- |
-| 让 Codex 比较两种缓存失效方案，先别改代码。 | `discuss` |
-| 让 Codex 修复重复下单，只改 `backend/` 和 `tests/backend/`，补回归测试。 | `run --structured` |
-| 让 Codex 接着上次实现，补测请求超时后的重试。 | `resume --session` |
-| 让 Codex 从上次会话分叉，在独立工作树里试试数据库唯一约束。 | `fork --session` + `worktree` |
-| 让 Codex 做一次原生代码审查，对比当前分支与 main。 | `review --base main` |
+| 自动分工 | 和 Codex 一起实现全文搜索，你们自己分工，最后联调并跑测试。 |
+| 前后端并行 | 你做文件上传页面，让 Codex 在独立工作树里实现分片上传和断点续传。先把接口定好再开工。 |
+| 跨端排障 | 消息重连后重复显示。你查前端订阅，Codex 查服务端重发，跟踪同一个消息 ID。 |
+| 测试与实现分离 | 让 Codex 先写能复现 CSV 错列的回归测试，你来修解析器，最后重跑测试。 |
+| 方案讨论 | 你和 Codex 分别评估离线编辑的冲突处理方案，列出分歧，先不改代码。 |
+| 独立验收 | 我已写完导出功能。你核对页面和 CSV 的数据，让 Codex 只读审查筛选逻辑。 |
 
-**权限边界**　审查和讨论请求 `read-only`，实现、续接和分叉默认请求 `workspace-write`。`--strict-scope` 只能在执行后检测越界改动。并行编辑请使用独立工作树。详见[安全与隐私](SECURITY.md)。
+新建的 Codex 会话无法直接读取 Antigravity 聊天记录。Antigravity 会整理一份[任务说明](references/brief-templates.md)传给 Codex。实际调用会向模型服务发送相关内容，可能消耗额度。
 
 ## 模型与权限
 
@@ -100,6 +104,8 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs adversarial-revie
 | 方案讨论 | `discuss` | `gpt-6.3-astra` | medium |
 
 账号支持的模型可能不同，详见[完整预设与覆盖方法](references/model-routing.md)。写入模式可通过 `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX` 设置默认权限，显式参数优先。`--full-access` 会解除沙箱限制，请仅在明确授权的隔离环境中使用。
+
+**权限边界**　审查和讨论请求 `read-only`，实现、续接和分叉默认请求 `workspace-write`。`--strict-scope` 在执行后检查越界改动，无法提前阻止写入。详见[安全与隐私](SECURITY.md)。
 
 ## 常见问题
 
