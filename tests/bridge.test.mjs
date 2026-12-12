@@ -1,0 +1,189 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+const bridge = fileURLToPath(new URL("../scripts/codex-bridge.mjs", import.meta.url));
+const win = process.platform === "win32";
+
+// The fake CLI records the exact argv, stdin and recursion marker it received.
+const stub = `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("codex-cli stub"); process.exit(0); }
+if (args[0] !== "exec") process.exit(2);
+const prompt = fs.readFileSync(0, "utf8");
+const depth = process.env.ANTIGRAVITY_CODEX_DEPTH;
+const answer = process.env.REPLY || JSON.stringify({args, prompt, depth});
+if (process.env.TOUCH) fs.writeFileSync(process.env.TOUCH, "updated");
+if (process.env.WAIT) setTimeout(() => {}, 20000);
+fs.writeFileSync(args[args.indexOf("-o") + 1], answer);
+console.log(JSON.stringify({type:"thread.started",thread_id:"id-1"}));
+console.log(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed"}}));
+process.stdout.write(JSON.stringify({type:"turn.completed",usage:{output_tokens:7}}));
+`;
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "ag-bridge-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "bin");
+  const cwd = join(dir, "中文 repo");
+  const home = join(dir, "config");
+  for (const path of [bin, cwd, home, join(cwd, "backend")]) mkdirSync(path);
+  const env = { ...process.env, CODEX_HOME: home, ANTIGRAVITY_CODEX_DEPTH: "0",
+    ANTIGRAVITY_CODEX_MODEL: "test-standard", ANTIGRAVITY_CODEX_ADVANCED_MODEL: "test-advanced" };
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === "PATH") env[key] = bin + delimiter + env[key];
+    if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR)$/.test(key)) delete env[key];
+  }
+  if (win) {
+    const target = join(bin, "node_modules", "@openai", "codex", "bin");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(bin, "codex.cmd"), "@exit /b 99");
+    writeFileSync(join(target, "codex.js"), stub);
+  } else {
+    writeFileSync(join(bin, "codex"), stub, { mode: 0o755 });
+  }
+  const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.invalid");
+  git("config", "commit.gpgsign", "false");
+  git("config", "core.autocrlf", "false");
+  writeFileSync(join(cwd, "front.txt"), "base\n");
+  git("add", ".");
+  git("commit", "-qm", "base");
+  const call = (args, extra = {}, input = "") => {
+    const res = spawnSync(process.execPath, [bridge, ...args], {
+      cwd, encoding: "utf8", env: { ...env, ...extra }, timeout: 15000, input,
+    });
+    assert.ifError(res.error);
+    return res;
+  };
+  let id = 0;
+  const dispatch = (args, extra, expected = 0, input) => {
+    const out = join(dir, "out-" + ++id);
+    const res = call([...args, "--no-runtime-hints", "--out-dir", out, "--json-summary"], extra, input);
+    assert.equal(res.status, expected, res.stderr + res.stdout);
+    const result = JSON.parse(res.stdout);
+    assert.equal(result.codexVersion, "codex-cli stub");
+    assert.equal(JSON.parse(readFileSync(result.resultPath)).exitCode, expected);
+    return result;
+  };
+  return { dir, cwd, git, call, dispatch };
+}
+
+test("UTF-8 stdin, glob, pre-existing work, JSONL without final newline", t => {
+  const { cwd, dispatch } = fixture(t);
+  writeFileSync(join(cwd, "front.txt"), "unrelated");
+  const prompt = '测试 "quotes" & $HOME\n第二行';
+  const result = dispatch(["run", "--stdin", "--strict-scope", "--allow-paths", "backend/**"],
+    { TOUCH: "backend/订单.md" }, 0, prompt);
+  assert.deepEqual(result.touchedDuringRun.map(f => f.path), ["backend/订单.md"]);
+  assert.equal(result.scopeOk, true);
+  assert.equal(result.commandStats.succeeded, 1);
+  assert.equal(result.usage.output_tokens, 7);
+  assert.equal(result.threadId, "id-1");
+  const received = JSON.parse(result.finalMessage);
+  assert.equal(received.prompt, prompt);
+  assert.equal(received.depth, "1");
+  assert.deepEqual(received.args.slice(0, 3), ["exec", "-s", "workspace-write"]);
+  assert.ok(received.args.includes("--ignore-user-config"));
+  assert.ok(received.args.includes("test-standard"));
+});
+
+test("strict scope catches edits to an already dirty file", t => {
+  const { cwd, dispatch } = fixture(t);
+  writeFileSync(join(cwd, "front.txt"), "dirty");
+  const result = dispatch(["run", "--message", "edit", "--strict-scope", "--allow-paths", "backend/"],
+    { TOUCH: "front.txt" }, 3);
+  assert.equal(result.scopeOk, false);
+  assert.deepEqual(result.scopeViolations, ["front.txt"]);
+});
+
+test("sandbox is set on exec before each subcommand", t => {
+  const { dispatch } = fixture(t);
+  for (const mode of ["review", "resume", "fork", "discuss"]) {
+    const args = mode === "review" ? ["--uncommitted"] : ["--session", "test", "--message", "go"];
+    const res = dispatch([mode, "--preset", "backend", ...args]);
+    const sent = JSON.parse(res.finalMessage).args;
+    const sandbox = ["review", "discuss"].includes(mode) ? "read-only" : "workspace-write";
+    assert.deepEqual(sent.slice(0, 4), ["exec", "-s", sandbox, mode === "discuss" ? "resume" : mode]);
+  }
+});
+
+test("bad options, missing scope and recursion stop before dispatch", t => {
+  const { call, dir } = fixture(t);
+  for (const args of [
+    ["review", "--bypass-all"], ["discuss", "--sandbox", "workspace-write"],
+    ["review", "--uncommitted", "--base", "main"], ["run", "--preset", "constructor"],
+    ["run", "--strict-scope"], ["run", "--message", "one", "--stdin"],
+    ["run", "--message", "go", "--cd", dir, "--strict-scope", "--allow-paths", "backend/"],
+    ["run", "--message", "go", "--out-dir", dir], ["run", "--timeout", "30000000h"],
+    ["worktree", "create", "--copy-contract", "../escape.txt"],
+  ]) assert.equal(call(args).status, 2, args.join(" "));
+  assert.equal(call(["run", "--message", "x"], { ANTIGRAVITY_CODEX_DEPTH: "1" }).status, 4);
+});
+
+test("nested schema errors name the field, valid review succeeds", t => {
+  const { dispatch } = fixture(t);
+  const reply = { verdict: "approve", summary: "ok", findings: [], next_steps: [] };
+  const args = ["adversarial-review", "--uncommitted"];
+  assert.equal(dispatch(args, { REPLY: JSON.stringify(reply) }).schemaValid, true);
+  reply.findings.push({severity: "low", title:"T", body:"B", file:"x", line_start:1, line_end:1,
+    confidence: 2, recommendation:"R"});
+  const res = dispatch(args, { REPLY: JSON.stringify(reply) }, 1);
+  assert.equal(res.status, "schema_error");
+  assert.match(res.failureReason, /findings\[0\]\.confidence/);
+});
+
+test("binary patch round-trips new files without staging them", t => {
+  const { dir, git, cwd, call } = fixture(t);
+  const patch = join(dir, "changes.patch");
+  writeFileSync(join(cwd, "front.txt"), "edited\n");
+  writeFileSync(join(cwd, "new.bin"), Buffer.from([0, 255, 1]));
+  const args = ["worktree", "diff", "--worktree", cwd, "--out", patch, "--include-untracked"];
+  const run = call(args);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(git("diff", "--cached"), "");
+  git("apply", "--check", "--reverse", patch);
+  assert.match(readFileSync(patch, "utf8"), /GIT binary patch/);
+  assert.notEqual(call(args).status, 0);
+});
+
+test("idle timeout reports 124 even with a partial reply", t => {
+  const { dispatch } = fixture(t);
+  const res = dispatch(["run", "--message", "wait", "--idle-timeout", "1s"], { WAIT: "1" }, 124);
+  assert.equal(res.status, "timeout");
+});
+
+test("dry run shows review argv without leaking the brief or creating output", t => {
+  const { dir, call } = fixture(t);
+  const out = join(dir, "preview");
+  const res = call(["adversarial-review", "--uncommitted", "--focus", "private text", "--dry-run", "--out-dir", out]);
+  assert.equal(res.status, 0, res.stderr);
+  const preview = JSON.parse(res.stdout);
+  assert.equal(preview.sandbox, "read-only");
+  assert.ok(preview.argv.includes("test-advanced"));
+  assert.ok(preview.argv.includes("--output-schema"));
+  assert.ok(preview.promptBytes > 0);
+  assert.ok(!res.stdout.includes("private text"));
+  assert.equal(existsSync(out), false);
+});
+
+test("explicit flags and CLI defaults take precedence over routing", t => {
+  const { call } = fixture(t);
+  const args = ["run", "--dry-run", "--message", "x", "--no-runtime-hints", "--preset", "complex"];
+  const preview = (...extra) => JSON.parse(call([...args, ...extra]).stdout).argv;
+  const manual = preview("--model", "other", "--effort", "low", "--sandbox", "danger-full-access");
+  assert.ok(manual.includes("other") && manual.includes("model_reasoning_effort=low"));
+  assert.ok(manual.includes("danger-full-access"));
+  const local = preview("--inherit-config-model", "--with-user-config");
+  assert.ok(!local.includes("-m") && !local.includes("--ignore-user-config"));
+  assert.ok(local.includes("mcp_servers.agy-mcp.enabled=false"));
+  const auto = preview("--approval-policy", "auto-review");
+  assert.ok(auto.includes("--approve-for-me") && !auto.includes("-s"));
+});

@@ -1,0 +1,13 @@
+{
+  "name": "antigravity-codex",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An Antigravity skill for scoped Codex CLI tasks, Git verification and structured reviews.",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test tests/bridge.test.mjs",
+    "check": "node --check scripts/codex-bridge.mjs && npm test",
+    "package": "node tools/package.mjs"
+  }
+}
