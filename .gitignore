@@ -22,3 +22,8 @@ desktop.ini
 *.swo
 *.tmp
 .antigravity-codex/
+
+# Local workspace / handoff (not for public release)
+HANDOFF.md
+archives/
+notes/

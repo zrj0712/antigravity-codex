@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.2.0 · 双端省 Token 精简改造与 Manifest-First 审查
+
+- 精简 `SKILL.md` 与 `references/*.md`（严格按需加载），并完善 `schemas/*.json` 简明输出约束；明确单主读分工、`discuss → resume` 复用会话缓存以及 stdout 门禁全绿时跳过重读 `result.json`。
+- `resume` 与 `fork`（在 `workspace-write` 下）支持透传 `--add-dir`（位于子命令之前），配合既有前置 `-s`/`--approve-for-me` 顺畅衔接 `discuss → resume`。
+- `adversarial-review` 改为 manifest-first：新增 `--max-diff-bytes`（默认 `32768`），超限或 `ENOBUFS` 时输出完整文件清单与只读查看命令，不再截断半截 diff；保留 `--` 参数隔离与不可信数据提示。
+- 优化默认 stdout 为紧凑且门禁完备的摘要（含 `terminal`、`approval`、`policyErrors`、`scopeOk`、`scopeViolations`、`touched`、`schemaValid`、`taskStatus`/`verdict`），结构化输出渲染为可读摘要；新增 `--max-output-chars`（默认 `4000`，`0` 不限，UTF-16 代理对安全截断）与 `--compact-json` 单行摘要输出（省略 `allDirtyFiles`）。
+- 修复 `discuss` 传入 `<peer_context>` 时的重复包装，并在 `discuss --session` 续聊时直接透传原文。
+- 保留 `1.1.0` 的全部安全护栏、`workspace-write` 默认 `auto-review` 审批及旧 CLI 自动回退策略。
+
 ## 1.1.0 · 工作区写入默认自动审批
 
 - `run`、`resume`、`fork` 在 `workspace-write` 下默认使用 `auto-review`。可用 `--approval-policy never` 或设置 `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL=never` 恢复 1.0.0 行为。

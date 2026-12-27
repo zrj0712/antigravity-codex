@@ -23,7 +23,8 @@
     },
     "summary": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Concise 1-2 sentence summary of what changed."
     },
     "changed_files": {
       "type": "array",
@@ -51,7 +52,8 @@
           },
           "reason": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Short phrase (<=12 words)."
           }
         }
       }
@@ -80,13 +82,15 @@
             ]
           },
           "details": {
-            "type": "string"
+            "type": "string",
+            "description": "Empty string when passed; concise failure reason otherwise."
           }
         }
       }
     },
     "design_decisions": {
       "type": "array",
+      "description": "Only non-obvious tradeoffs; empty array if none.",
       "items": {
         "type": "string",
         "minLength": 1
@@ -94,6 +98,7 @@
     },
     "residual_risks": {
       "type": "array",
+      "description": "Remaining risks or unverified gaps; empty array if none.",
       "items": {
         "type": "string",
         "minLength": 1
@@ -101,6 +106,7 @@
     },
     "blockers": {
       "type": "array",
+      "description": "Blocking issues preventing completion; empty array if none.",
       "items": {
         "type": "string",
         "minLength": 1

@@ -18,7 +18,8 @@
     },
     "summary": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Concise 1-2 sentence verdict summary; note any uninspected files."
     },
     "findings": {
       "type": "array",
@@ -51,7 +52,8 @@
           },
           "body": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Concise root-cause and impact description grounded in code."
           },
           "file": {
             "type": "string",
@@ -71,13 +73,15 @@
             "maximum": 1
           },
           "recommendation": {
-            "type": "string"
+            "type": "string",
+            "description": "Concise actionable fix."
           }
         }
       }
     },
     "next_steps": {
       "type": "array",
+      "description": "Concrete follow-up actions; empty array if none.",
       "items": {
         "type": "string",
         "minLength": 1

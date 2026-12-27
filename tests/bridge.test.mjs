@@ -300,3 +300,75 @@ test("doctor reports support without a live task", t => {
     assert.equal(existsSync(log), false);
   }
 });
+
+test("resume and fork forward --add-dir before subcommand in workspace-write", t => {
+  const { call, dir } = fixture(t);
+  const extra = join(dir, "shared");
+  mkdirSync(extra);
+  for (const mode of ["resume", "fork"]) {
+    const res = call([mode, "--session", "abc", "--message", "go", "--add-dir", extra, "--dry-run", "--no-runtime-hints"]);
+    assert.equal(res.status, 0, res.stderr);
+    const { argv } = JSON.parse(res.stdout);
+    const addIdx = argv.indexOf("--add-dir");
+    const subIdx = argv.indexOf(mode);
+    assert.ok(addIdx > 0 && addIdx < subIdx, argv.join(" "));
+    assert.equal(argv[addIdx + 1], extra);
+  }
+  assert.equal(call(["resume", "--session", "abc", "--message", "go", "--add-dir", extra, "--read-only"]).status, 2);
+});
+
+test("adversarial-review switches to manifest-only mode above --max-diff-bytes", t => {
+  const { cwd, dispatch } = fixture(t);
+  writeFileSync(join(cwd, "front.txt"), "x".repeat(200) + "\n");
+  writeFileSync(join(cwd, "new.txt"), "untracked\n");
+  const res = dispatch(["adversarial-review", "--uncommitted", "--max-diff-bytes", "32"],
+    { REPLY: JSON.stringify({ verdict: "approve", summary: "ok", findings: [], next_steps: [] }) });
+  const brief = readFileSync(res.briefPath, "utf8");
+  assert.match(brief, /Manifest-only mode/);
+  assert.match(brief, /new\.txt/);
+  assert.match(brief, /untrusted data/);
+  assert.ok(!brief.includes("x".repeat(150)));
+  assert.equal(callBadOption(t, ["adversarial-review", "--max-diff-bytes", "-1"]), 2);
+});
+
+function callBadOption(t, args) {
+  return fixture(t).call(args).status;
+}
+
+test("compact stdout truncates UTF-16 safely and --compact-json omits allDirtyFiles", t => {
+  const { dir, call } = fixture(t);
+  const longText = "abcdefghij😀klmnop";
+  const out1 = join(dir, "compact-text");
+  const textRun = call(["run", "--message", "x", "--no-runtime-hints", "--max-output-chars", "11", "--out-dir", out1],
+    { REPLY: longText });
+  assert.equal(textRun.status, 0, textRun.stderr);
+  assert.match(textRun.stdout, /terminal=turn\.completed/);
+  assert.match(textRun.stdout, /approval=auto-review/);
+  assert.match(textRun.stdout, /gates: policyErrors=0 scopeOk=true scopeViolations=0 touched=0/);
+  assert.match(textRun.stdout, /abcdefghij\n\.\.\. \[truncated/);
+  assert.ok(!textRun.stdout.includes("\uD83D"), "must not split surrogate pair");
+  assert.match(textRun.stdout, /final\.txt/);
+
+  const out2 = join(dir, "compact-json");
+  const jsonRun = call(["run", "--message", "x", "--no-runtime-hints", "--compact-json", "--max-output-chars", "5", "--out-dir", out2],
+    { REPLY: "0123456789" });
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  const lines = jsonRun.stdout.trim().split(/\r?\n/);
+  assert.equal(lines.length, 1);
+  const digest = JSON.parse(lines[0]);
+  assert.equal(digest.finalPreview, "01234");
+  assert.equal(digest.previewTruncated, true);
+  assert.equal(digest.approvalPolicy, "auto-review");
+  assert.equal(Object.hasOwn(digest, "allDirtyFiles"), false);
+});
+
+test("discuss avoids double-wrapping peer_context and passes raw text on resume", t => {
+  const { dispatch } = fixture(t);
+  const wrapped = "<peer_context>\ncustom\n</peer_context>\n<topic>\nhello\n</topic>";
+  const fresh = dispatch(["discuss", "--message", wrapped]);
+  const freshPrompt = JSON.parse(fresh.finalMessage).prompt;
+  assert.equal((freshPrompt.match(/<peer_context>/g) || []).length, 1);
+  assert.match(freshPrompt, /<grounding_rules>/);
+  const resumed = dispatch(["discuss", "--session", "id-1", "--message", "follow up"]);
+  assert.equal(JSON.parse(resumed.finalMessage).prompt, "follow up");
+});
