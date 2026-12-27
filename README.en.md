@@ -37,7 +37,8 @@ You can change the split. Give one agent an entire module and ask the other to r
 - **Parallel development.** Once the interface is agreed, Codex can work in a separate Git worktree while Antigravity continues in the main checkout.
 - **Session continuity.** Antigravity can send a failing test back to the original Codex session or fork the conversation to explore an alternative.
 - **Change verification.** The bridge compares Git state before and after a run. Antigravity checks the actual changes, scope and test results against the [implementation report](schemas/backend-task.schema.json).
-- **Independent review.** A fresh read-only Codex session can produce a [review report](schemas/review-output.schema.json) with severity, file locations and suggested fixes.
+- **Independent review.** A fresh read-only Codex session can produce a [review report](schemas/review-output.schema.json) with severity, file locations and suggested fixes. Large diffs automatically switch to manifest-first mode (`--max-diff-bytes`, default 32 KiB) instead of embedding truncated diffs.
+- **Token efficiency & observability.** Encourages concise outcome-oriented briefs (2–6 KiB) and single-owner reading, emits compact gate-complete stdout with `brief`, `uncached` and command output byte metrics (`--compact-json`, `--max-output-chars`), and reports the actual model and reasoning effort used.
 
 ## Install with an agent
 
@@ -124,6 +125,7 @@ Availability varies by account. See [all presets and overrides](references/model
 
 - Use `--approval-policy never` to skip approval requests. Restricted actions can fail. `on-request` permits approval requests, which may go unanswered in unattended sessions.
 - Set `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL` to `auto-review`, `never` or `on-request` for future runs. Explicit flags take priority. Choose `never` to restore the 1.0.0 default.
+- Because `codex exec` runs non-interactively, denied actions are never retried silently with looser protections. Antigravity inspects the blocked operation and asks you to approve minimal expansion (`--add-dir`, `--network-access`, or a one-off `--full-access`) before resuming the session.
 
 **For one task**, tell Antigravity to keep Codex read-only or allow workspace edits. The corresponding flags are `--read-only` and `--sandbox workspace-write`. If you only need network access, add `--network-access` to workspace-write mode.
 
@@ -144,7 +146,7 @@ Tell Antigravity which model to use or pass `--model` and `--effort`. Use `--inh
 <details>
 <summary>How do I verify which files changed?</summary>
 
-Check `touchedDuringRun` and `scopeViolations` in `result.json`. Inspect `git diff`, `git diff --cached` and untracked files. Concurrent writers can also affect these results. Follow the [verification checklist](references/review-and-land.md).
+Compact stdout already prints `gates`, `touchedDuringRun` and `scopeViolations`, with the full record stored in `result.json`. Inspect `git diff`, `git diff --cached` and untracked files. Concurrent writers can also affect these results. Follow the [verification checklist](references/review-and-land.md).
 
 </details>
 

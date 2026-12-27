@@ -1,27 +1,31 @@
 # Compact Brief & Delta Templates
 
-Write briefs as UTF-8 files outside the repo and pass via `--brief <file>`. Keep them self-contained and concise — never include credentials or paste large files Codex can read itself.
+Write briefs as UTF-8 files outside the repo and pass via `--brief <file>`. Target **2–6 KiB** normally (up to 8 KiB for complex tasks; bridge notes on stderr above 12 KiB). Keep outcomes, frozen contracts, UI specifics, and boundaries exact — omit line-by-line pseudo-code and never include credentials or paste large files Codex can read itself.
 
 ## 1. Standard Implementation Skeleton (`run --structured`)
 
 ```xml
 <task>
-Goal: [One sentence]
-Targets (read these first; no broad repo scans):
-- path/to/file.ts:40-120 — [responsibility]
-Contracts (frozen — do not change):
-- [Exact endpoint/schema/error contract]
+Outcome: [Observable behavior, including failure/empty states]
+Entry points (line ranges only if already known):
+- path/to/file.ts (symbolName) — [role]
+Frozen contracts (do not change):
+- [Exact signature/schema/error semantics/invariants; exact UI copy or reference if appearance matters]
 Writable paths: [backend/..., tests/backend/...]
-Forbidden paths: [frontend/, lockfiles, unrelated modules]
+Forbidden paths & non-goals: [frontend/, lockfiles, preserve existing dirty work]
 Constraints:
+- Batch related file reads into fewer commands (avoid small 5–15 line micro-reads) and scope `git diff --stat -- <writable_paths>`.
+- Stopping rule: after edits, run permitted checks and inspect the scoped diff once; if a check is unavailable, report `not_run` with the reason — avoid repeated speculative rereads unless investigating a concrete defect.
 - Do NOT stage, commit, push, or delegate further.
 - Keep output concise; fill schema arrays with [] when empty; do not quote large code blocks.
 </task>
 
 <verification_loop>
-Run and report exact commands and pass/fail outcomes:
-- [Exact test / typecheck / lint command]
-If a check cannot run in this environment, mark it `not_run` with a brief reason.
+Permitted fast check (module-scoped compile/typecheck/unit test if known-fast):
+- [Exact command; watch build artifacts against --strict-scope]
+Deferred slow/device/E2E checks (owned by Antigravity — do not run):
+- [Optional command or "none"]
+If a permitted check cannot run in this environment, mark it `not_run` with a brief reason.
 </verification_loop>
 ```
 

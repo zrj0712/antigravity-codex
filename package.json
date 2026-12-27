@@ -1,6 +1,6 @@
 {
   "name": "antigravity-codex",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "An Antigravity skill for scoped Codex CLI tasks, Git verification and structured reviews.",
   "license": "MIT",

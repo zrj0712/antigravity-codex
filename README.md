@@ -37,7 +37,8 @@
 - **并行开发**　双方先约定接口，再分头实现。Codex 可以在独立的 Git 工作树里开发，Antigravity 同时在主工作区继续工作。
 - **会话续接**　联调发现问题时，Antigravity 可以把失败用例发回原 Codex 会话，也能从已有会话分叉，探索另一种实现。
 - **变更核对**　桥接脚本记录运行前后的 Git 差异。Antigravity 对照[交付报告](schemas/backend-task.schema.json)检查实际改动、修改范围和测试结果。
-- **独立审查**　可让 Codex 在新的只读会话中复核实现，返回包含严重程度、文件位置和修复建议的[审查报告](schemas/review-output.schema.json)。
+- **独立审查**　可让 Codex 在新的只读会话中复核实现，返回包含严重程度、文件位置和修复建议的[审查报告](schemas/review-output.schema.json)。大差异自动切换清单模式（`--max-diff-bytes`，默认 32 KiB），避免塞入冗长半截 diff。
+- **省 Token 与可观测**　鼓励目标导向的简短简报（2–6 KiB）与单主读分工，默认输出包含全量门禁和 `brief` / `uncached` / `cmds out` 指标的紧凑摘要（支持 `--compact-json` 与 `--max-output-chars`），并在每次汇报中标明实际使用的模型与推理强度。
 
 ## Agent 一键安装
 
@@ -124,6 +125,7 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 
 - 单次使用 `--approval-policy never` 可取消审批请求，受限操作可能直接失败。`on-request` 允许请求审批，在无人值守的环境中可能无法获得回应。
 - 长期设置 `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL`，可选 `auto-review`、`never`、`on-request`。显式参数优先。设为 `never` 即可恢复 1.0.0 的默认行为。详见[审批与兼容性](docs/guide.md)。
+- `codex exec` 为非交互执行。若运行中被策略或沙箱拒绝，Antigravity 不会自行放宽护栏重试，而是先定位具体被拒操作，向用户申请最小放宽（如 `--add-dir`、`--network-access` 或单次 `--full-access`），获批后再用 `resume` 续跑原会话。
 
 **临时调整**　直接告诉 Antigravity「这次让 Codex 只读分析，不修改文件」或「这次允许 Codex 在工作区写入」。对应参数为 `--read-only` 和 `--sandbox workspace-write`。若只需要联网，可在工作区写入模式下单独加 `--network-access`。
 
@@ -144,7 +146,7 @@ node .agents/skills/antigravity-codex/scripts/codex-bridge.mjs run --preset back
 <details>
 <summary>如何确认 Codex 实际改了哪些文件？</summary>
 
-查看 `result.json` 中的 `touchedDuringRun` 和 `scopeViolations`，再核对 `git diff`、`git diff --cached` 和未跟踪文件。其他进程同期写入也会影响结果。参见[独立验收清单](references/review-and-land.md)。
+默认紧凑输出已直接列出 `gates`、`touchedDuringRun` 与 `scopeViolations`，完整明细保存在 `result.json`。建议再核对 `git diff`、`git diff --cached` 和未跟踪文件。其他进程同期写入也会影响结果。参见[独立验收清单](references/review-and-land.md)。
 
 </details>
 

@@ -29,8 +29,10 @@ if (process.env.TOUCH) fs.writeFileSync(process.env.TOUCH, "updated");
 if (process.env.WAIT) setTimeout(() => {}, 20000);
 fs.writeFileSync(args[args.indexOf("-o") + 1], answer);
 console.log(JSON.stringify({type:"thread.started",thread_id:"id-1"}));
-console.log(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed"}}));
-process.stdout.write(JSON.stringify({type:"turn.completed",usage:{output_tokens:7}}));
+console.log(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:0,status:"completed",...(process.env.CMD_OUT?{aggregated_output:process.env.CMD_OUT}:{})}}));
+if (process.env.CMD_FAIL) console.log(JSON.stringify({type:"item.completed",item:{type:"command_execution",exit_code:1,status:"failed",aggregated_output:process.env.CMD_FAIL}}));
+const usage = process.env.USAGE_JSON ? JSON.parse(process.env.USAGE_JSON) : {output_tokens:7};
+process.stdout.write(JSON.stringify({type:"turn.completed",usage}));
 `;
 
 function fixture(t) {
@@ -371,4 +373,62 @@ test("discuss avoids double-wrapping peer_context and passes raw text on resume"
   assert.match(freshPrompt, /<grounding_rules>/);
   const resumed = dispatch(["discuss", "--session", "id-1", "--message", "follow up"]);
   assert.equal(JSON.parse(resumed.finalMessage).prompt, "follow up");
+});
+
+test("reports briefBytes, command outputBytes (including failures), and uncachedInputTokens", t => {
+  const { dir, call } = fixture(t);
+  const prompt = "检查中文";
+  const okOut = "成功输出";
+  const failOut = "err!";
+  const expectedBriefBytes = Buffer.byteLength(prompt, "utf8");
+  const expectedOutBytes = Buffer.byteLength(okOut, "utf8") + Buffer.byteLength(failOut, "utf8");
+  const usage = { input_tokens: 1000, cached_input_tokens: 750, output_tokens: 20, reasoning_output_tokens: 5 };
+  const extraEnv = { CMD_OUT: okOut, CMD_FAIL: failOut, USAGE_JSON: JSON.stringify(usage) };
+
+  const out1 = join(dir, "metrics-text");
+  const textRun = call(["run", "--message", prompt, "--no-runtime-hints", "--out-dir", out1], extraEnv);
+  assert.equal(textRun.status, 0, textRun.stderr);
+  assert.match(textRun.stdout, /usage: in=1000 \(cached=750 uncached=250\) out=20 reasoning=5/);
+  assert.match(textRun.stdout, /brief=0\.0KiB/);
+  assert.match(textRun.stdout, /cmds=2 \(ok=1 fail=1 out=0\.0KiB\)/);
+  const result = JSON.parse(readFileSync(join(out1, "result.json"), "utf8"));
+  assert.equal(result.briefBytes, expectedBriefBytes);
+  assert.equal(result.uncachedInputTokens, 250);
+  assert.equal(result.commandStats.outputBytes, expectedOutBytes);
+
+  const out2 = join(dir, "metrics-json");
+  const jsonRun = call(["run", "--message", prompt, "--no-runtime-hints", "--compact-json", "--out-dir", out2], extraEnv);
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  const digest = JSON.parse(jsonRun.stdout);
+  assert.equal(digest.briefBytes, expectedBriefBytes);
+  assert.equal(digest.uncachedInputTokens, 250);
+  assert.equal(digest.commandStats.outputBytes, expectedOutBytes);
+});
+
+test("warns on stderr for oversized write briefs without corrupting JSON stdout", t => {
+  const { dir, cwd, call } = fixture(t);
+  const bigBrief = join(dir, "big-brief.txt");
+  writeFileSync(bigBrief, "a".repeat(12 * 1024 + 100), "utf8");
+
+  const compactRun = call([
+    "run", "--brief", bigBrief, "--no-runtime-hints", "--compact-json", "--out-dir", join(dir, "big-compact"),
+  ]);
+  assert.equal(compactRun.status, 0, compactRun.stderr);
+  assert.match(compactRun.stderr, /codex-bridge: NOTE brief is 12\.1KiB/);
+  assert.equal(JSON.parse(compactRun.stdout).briefBytes, 12 * 1024 + 100);
+
+  const jsonRun = call([
+    "run", "--brief", bigBrief, "--no-runtime-hints", "--json-summary", "--out-dir", join(dir, "big-json"),
+  ]);
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  assert.match(jsonRun.stderr, /codex-bridge: NOTE brief is 12\.1KiB/);
+  assert.equal(JSON.parse(jsonRun.stdout).briefBytes, 12 * 1024 + 100);
+
+  writeFileSync(join(cwd, "front.txt"), "z".repeat(13 * 1024) + "\n", "utf8");
+  const reviewRun = call([
+    "adversarial-review", "--uncommitted", "--no-runtime-hints", "--compact-json", "--out-dir", join(dir, "big-review"),
+  ], { REPLY: JSON.stringify({ verdict: "approve", summary: "ok", findings: [], next_steps: [] }) });
+  assert.equal(reviewRun.status, 0, reviewRun.stderr);
+  assert.doesNotMatch(reviewRun.stderr, /NOTE brief is/);
+  assert.ok(JSON.parse(reviewRun.stdout).briefBytes > 0);
 });

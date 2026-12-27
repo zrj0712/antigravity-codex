@@ -17,7 +17,7 @@ node "$bridge" adversarial-review --cd "$repo" --uncommitted --focus "检查事�
 
 预览会读取本地 Git 状态和必要的差异，输出参数数组、沙箱、任务字节数和路径规则。不会启动 Codex 或保存任务文件，也无法验证账号是否有权使用指定模型。输出仍可能包含本机路径。
 
-确认参数后，去掉 `--dry-run`，加上 `--json-summary` 获取结果。`--uncommitted` 包括已暂存和未暂存差异，未跟踪文件列出路径供模型按需读取。`--base main` 对比共同祖先到 HEAD 的提交，`--commit HEAD` 选择单个提交。三者互斥。大于 110 KiB 的内嵌差异会截断，需复核遗漏部分。
+确认参数后，去掉 `--dry-run`，可直接使用紧凑 stdout 摘要，或加 `--compact-json`（单行精简 JSON，不含 `allDirtyFiles`）/ `--json-summary`（完整 `result.json`）获取结果。`--uncommitted` 包括已暂存和未暂存差异，未跟踪文件列出路径供模型按需读取。`--base main` 对比共同祖先到 HEAD 的提交，`--commit HEAD` 选择单个提交。三者互斥。默认内嵌差异上限为 32 KiB（可用 `--max-diff-bytes` 调整）；超出上限或缓冲时自动切换为清单模式（完整文件状态、diff 统计与只读查看命令），不再截断半截差异，并要求模型披露未检视文件。
 
 ## 审批与兼容性
 
@@ -40,6 +40,7 @@ node "$bridge" run --message "本次取消审批请求" --approval-policy never 
 - `doctor --json` 中的 `capabilities.autoReview` 表示 CLI 帮助是否列出自动审批参数。`--dry-run` 不启动 Codex，`approvalPolicy` 仅表示请求的策略。
 - 实际派发前，若 `codex exec --help` 失败或未列出 `--approve-for-me`，桥接器会在标准错误流中提示，并回退到 `workspace-write + never`。若 CLI 还缺少其他所需参数，任务仍可能失败。
 - `result.json` 的 `requestedApprovalPolicy` 记录原始请求，`approvalPolicy` 记录最终选用的策略，`approvalFallback` 记录回退原因。实际派发后若发生拒绝、超时或组织策略限制，桥接器不会自动更换策略重跑任务。
+- `codex exec` 为非交互执行，无法中途弹窗请求用户审批。若遇到策略或沙箱拒绝（`policyErrors > 0`、`approval request failed`、`blocked by policy`），应先查阅 `stderr.txt` / `result.json` 定位具体被拒的命令、路径或网络需求，再向用户申请最小权限放宽（优先 `--add-dir` / `--network-access`，必要时仅本次 `--full-access`），获批后通过 `resume --session ID` 续跑。
 
 ## 权限选择
 
@@ -87,7 +88,7 @@ node "$bridge" run --cd "$repo" --preset backend --structured `
 
 可用环境变量 `ANTIGRAVITY_CODEX_MODEL` 覆盖两组模型，`ANTIGRAVITY_CODEX_ADVANCED_MODEL` 单独覆盖高级组。详见[完整路由表](../references/model-routing.md)。
 
-返工时使用 `resume --session ID` 传递增量任务，并重传工作目录、权限范围和结构化选项。`fork` 只分叉对话。只读讨论续接使用 `discuss --session ID`。需要续接时避免使用 `--ephemeral`。
+返工时使用 `resume --session ID` 传递增量任务，并重传工作目录、权限范围和结构化选项。在 `workspace-write` 下，`resume` 和 `fork` 同样支持 `--add-dir`（桥接器会自动将其置于子命令之前）。将只读讨论转为编码时，直接用 `resume --session ID --sandbox workspace-write` 续接同线程可复用 prompt cache。`fork` 只分叉对话。只读讨论续接使用 `discuss --session ID`。需要续接时避免使用 `--ephemeral`。
 
 ## 独立工作树与补丁
 
@@ -111,7 +112,9 @@ git -C "$repo" apply --check "$patch"
 
 ## 解读结果
 
-默认在系统临时目录下新建独立目录。`--out-dir` 可指定仓库外的新目录。`result.json` 会记录 `brief.txt`、`events.jsonl`、`stderr.txt` 和可用时的 `final.txt` 路径。
+默认在系统临时目录下新建独立目录。`--out-dir` 可指定仓库外的新目录。`result.json` 会记录 `brief.txt`、`events.jsonl`、`stderr.txt`、可用时的 `final.txt` 路径，以及 `briefBytes`、`uncachedInputTokens`、`commandStats.outputBytes` 等开销指标。
+
+默认 stdout 会输出紧凑且门禁完备的摘要，包含 `terminal`、`approval`、`approvalFallback`、`policyErrors`、`scopeOk`、`scopeViolations`、`touched`、`schemaValid`、`taskStatus`/`verdict`，以及 `brief=..KiB`、`uncached=`、`cmds=... out=..KiB`。自由文本预览默认按 `--max-output-chars`（默认 `4000`，`0` 为不限，UTF-16 安全截断）控制，完整内容保留在 `final.txt`；传 `--compact-json` 可输出单行精简 JSON 摘要。写模式（`run`/`resume`/`fork`）简报超过 `12 KiB` 时，桥接器仅向 `stderr` 输出提示（不影响 JSON stdout）。
 
 | 退出码 | 含义及处理 |
 | --- | --- |

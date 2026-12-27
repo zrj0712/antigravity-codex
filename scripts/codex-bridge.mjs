@@ -56,6 +56,7 @@ const MAX_STDERR_TAIL_BYTES = 64 * 1024;
 const MAX_HASH_FILE_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_DIFF_BYTES = 32 * 1024;
 const DEFAULT_MAX_OUTPUT_CHARS = 4000;
+const BRIEF_SIZE_WARN_BYTES = 12 * 1024;
 const MAX_PREVIEW_TOUCHED = 20;
 const VERSION_PROBE_TIMEOUT_MS = 30_000;
 
@@ -632,6 +633,17 @@ function checkValue(value, rule, path) {
   return null;
 }
 
+function formatKiB(bytes) {
+  return `${(bytes / 1024).toFixed(1)}KiB`;
+}
+
+function computeUncachedInputTokens(usage) {
+  if (!usage || !Number.isFinite(usage.input_tokens) || !Number.isFinite(usage.cached_input_tokens)) {
+    return null;
+  }
+  return Math.max(0, usage.input_tokens - usage.cached_input_tokens);
+}
+
 function truncateText(text, maxChars) {
   const s = String(text ?? "");
   if (!maxChars || maxChars <= 0 || s.length <= maxChars) {
@@ -1189,13 +1201,14 @@ function executeCodexDispatch(opts) {
   const configSummary = readCodexConfigSummary();
   const windowsSandbox = resolveWindowsSandboxSetting(opts, configSummary);
   const hasPrompt = Boolean(promptText.trim());
+  const briefBytes = Buffer.byteLength(promptText, "utf8");
   if (opts.dryRun) {
     const finalPath = join(opts.outDir || "<temporary-directory>", "final.txt");
     const preview = {
       dryRun: true, mode: opts.mode, workdir: opts.cd, sandbox: opts.sandbox,
       approvalPolicy: opts.approvalPolicy,
       argv: buildCodexArgv(opts, finalPath, windowsSandbox, hasPrompt),
-      promptBytes: Buffer.byteLength(promptText), allowPaths: opts.allowPaths, strictScope: opts.strictScope,
+      promptBytes: briefBytes, allowPaths: opts.allowPaths, strictScope: opts.strictScope,
     };
     process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`);
     return;
@@ -1221,6 +1234,11 @@ function executeCodexDispatch(opts) {
   writeFileSync(run.briefPath, promptText, "utf8");
   writeFileSync(run.eventsPath, "", "utf8");
   writeFileSync(run.stderrPath, "", "utf8");
+  if (["run", "resume", "fork"].includes(opts.mode) && briefBytes > BRIEF_SIZE_WARN_BYTES) {
+    process.stderr.write(
+      `codex-bridge: NOTE brief is ${formatKiB(briefBytes)} (> 12.0KiB); prefer outcome-oriented briefs (2-6KiB) to avoid duplicate reading.\n`
+    );
+  }
 
   const { env, strippedWindowsApps } = buildChildEnv(opts, currentDepth);
   const launch = resolveCodexLaunch();
@@ -1249,9 +1267,11 @@ function executeCodexDispatch(opts) {
       durationMs: Date.now() - startedMs,
       outDir: run.outDir,
       briefPath: run.briefPath,
+      briefBytes,
       eventsPath: run.eventsPath,
       finalPath: existsSync(run.finalPath) ? run.finalPath : null,
       stderrPath: run.stderrPath,
+      uncachedInputTokens: computeUncachedInputTokens(extra.usage),
       ...extra,
     };
     writeJsonAtomic(run.resultPath, result);
@@ -1267,7 +1287,7 @@ function executeCodexDispatch(opts) {
       threadId: null,
       terminalEvent: null,
       usage: null,
-      commandStats: { total: 0, succeeded: 0, failed: 0 },
+      commandStats: { total: 0, succeeded: 0, failed: 0, outputBytes: 0 },
       policyOrApprovalErrors: [],
       schemaValid: null,
       parsedOutput: null,
@@ -1295,7 +1315,7 @@ function executeCodexDispatch(opts) {
       threadId: null,
       terminalEvent: null,
       usage: null,
-      commandStats: { total: 0, succeeded: 0, failed: 0 },
+      commandStats: { total: 0, succeeded: 0, failed: 0, outputBytes: 0 },
       policyOrApprovalErrors: [],
       schemaValid: null,
       parsedOutput: null,
@@ -1337,7 +1357,7 @@ function executeCodexDispatch(opts) {
   let terminalEvent = null;
   let usage = null;
   let lastAgentMessage = "";
-  const commandStats = { total: 0, succeeded: 0, failed: 0 };
+  const commandStats = { total: 0, succeeded: 0, failed: 0, outputBytes: 0 };
   const policyOrApprovalErrors = [];
   let stdoutBuf = "";
   const stdoutDecoder = new StringDecoder("utf8");
@@ -1361,6 +1381,7 @@ function executeCodexDispatch(opts) {
     } else if (ev.type === "item.completed" && ev.item) {
       if (ev.item.type === "command_execution") {
         commandStats.total += 1;
+        commandStats.outputBytes += Buffer.byteLength(String(ev.item.aggregated_output || ""), "utf8");
         if (ev.item.exit_code === 0 && ev.item.status === "completed") {
           commandStats.succeeded += 1;
         } else {
@@ -1663,7 +1684,9 @@ function buildCompactDigest(result, resultPath, maxChars) {
     approvalPolicy: result.approvalPolicy,
     ...(result.approvalFallback ? { approvalFallback: result.approvalFallback } : {}),
     threadId: result.threadId,
+    briefBytes: result.briefBytes ?? null,
     usage: result.usage,
+    ...(result.uncachedInputTokens != null ? { uncachedInputTokens: result.uncachedInputTokens } : {}),
     commandStats: result.commandStats,
     policyErrors: result.policyOrApprovalErrors?.length ?? 0,
     scopeOk: result.scopeOk,
@@ -1716,12 +1739,15 @@ function printResult(result, resultPath, opts) {
   const statsParts = [];
   if (result.usage) {
     statsParts.push(
-      `usage: in=${result.usage.input_tokens ?? "?"} (cached=${result.usage.cached_input_tokens ?? 0}) out=${result.usage.output_tokens ?? "?"} reasoning=${result.usage.reasoning_output_tokens ?? 0}`
+      `usage: in=${result.usage.input_tokens ?? "?"} (cached=${result.usage.cached_input_tokens ?? 0}${result.uncachedInputTokens != null ? ` uncached=${result.uncachedInputTokens}` : ""}) out=${result.usage.output_tokens ?? "?"} reasoning=${result.usage.reasoning_output_tokens ?? 0}`
     );
+  }
+  if (Number.isFinite(result.briefBytes) && result.briefBytes > 0) {
+    statsParts.push(`brief=${formatKiB(result.briefBytes)}`);
   }
   if (result.commandStats && result.commandStats.total > 0) {
     statsParts.push(
-      `cmds=${result.commandStats.total} (ok=${result.commandStats.succeeded} fail=${result.commandStats.failed})`
+      `cmds=${result.commandStats.total} (ok=${result.commandStats.succeeded} fail=${result.commandStats.failed}${Number.isFinite(result.commandStats.outputBytes) ? ` out=${formatKiB(result.commandStats.outputBytes)}` : ""})`
     );
   }
   if (statsParts.length) lines.push(statsParts.join(" | "));

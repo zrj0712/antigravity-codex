@@ -16,4 +16,4 @@ Use `ANTIGRAVITY_CODEX_MODEL` / `ANTIGRAVITY_CODEX_ADVANCED_MODEL` to override d
 
 \* Write default is `workspace-write` + `auto-review` (overridable via `ANTIGRAVITY_CODEX_DEFAULT_SANDBOX`, `ANTIGRAVITY_CODEX_DEFAULT_APPROVAL`, `--full-access`, `--sandbox`, or `--approval-policy`). Read-only modes always use `never`.
 
-**Token rule:** Prefer tighter briefs and exact `file:line` pointers over higher effort. When resuming a `discuss` thread directly into coding, keeping the same model maximizes prompt-cache reuse; switching models starts a fresh cache. Do not retry failures with higher cost or looser permissions unless justified.
+**Token rule:** Route by **unresolved complexity and failure consequences**, not brief style or length alone (an outcome-oriented CRUD task can stay `backend-lite`/`backend`; a tightly specified race/concurrency fix may still require `complex`/`deep-bug`). Prefer 2–6 KiB outcome-oriented briefs over higher effort. When resuming a `discuss` thread directly into coding, keeping the same model maximizes prompt-cache reuse; switching models starts a fresh cache. Do not retry failures with higher cost or looser permissions unless justified.

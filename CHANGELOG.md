@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.2.1 · 目标导向简报、Token 可观测性与被拒审批续跑
+
+- **目标导向简报与停止规则**（`SKILL.md`、`references/brief-templates.md`、`references/model-routing.md`）：区分契约精确度与实现自由度（常规 2–6 KiB、复杂 ≤ 8 KiB）、按内聚性而非文件数拆分任务、授权已知快速的模块级编译/类型检查并增加停止规则避免改完后多轮猜测性重读；按未解复杂度与失败后果选择模型。
+- **汇报透明度**：Antigravity 向用户汇报任何 Codex 结果时，必须写明实际使用的模型与推理强度（`model=... effort=...`）。
+- **非交互被拒审批续跑流程**（`SKILL.md`、`references/review-and-land.md`）：保持轻量 `codex exec`，发生策略/沙箱/审批拒绝时禁止自行降级护栏；先排查具体被拒需求并经 `ask_question` 向用户申请最小权限放宽（`--add-dir`、`--network-access` 或单次 `--full-access`），仅在获批后携带参数执行 `resume --session <threadId>` 续跑。
+- **桥接器可观测性**（`scripts/codex-bridge.mjs`）：新增 UTF-8 `briefBytes`、`commandStats.outputBytes`（含失败命令）与 `uncachedInputTokens`，同步输出至 `result.json`、`--compact-json` 及 stdout 统计行（字节统一 `KiB`）；写模式简报超过 `12 KiB` 仅向 `stderr` 输出提示，不破坏 JSON stdout。
+- **文档与测试**：同步更新 `README.md`、`README.en.md`、`docs/guide.md`、`SECURITY.md`；新增 2 项离线回归测试，`npm run check` 共 20 项通过。
+
 ## 1.2.0 · 双端省 Token 精简改造与 Manifest-First 审查
 
 - 精简 `SKILL.md` 与 `references/*.md`（严格按需加载），并完善 `schemas/*.json` 简明输出约束；明确单主读分工、`discuss → resume` 复用会话缓存以及 stdout 门禁全绿时跳过重读 `result.json`。
